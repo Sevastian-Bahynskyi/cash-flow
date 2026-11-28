@@ -53,7 +53,7 @@ function RuleSheet({ m, rule, onClose }: { m: Model; rule: MerchantRuleRow | nul
       {!d.block ? (
         <>
           <T k="meta">Category</T>
-          {d.cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[d.cat]?.icon ?? 'tag'} />} title={m.meta[d.cat]?.label ?? 'Category'} meta="Tap to change" onPress={() => set({ cat: null })} />]}</List>
+          {d.cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[d.cat]?.icon ?? 'tag'} color={m.meta[d.cat]?.color} />} title={m.meta[d.cat]?.label ?? 'Category'} meta="Tap to change" onPress={() => set({ cat: null })} />]}</List>
             : <CategoryTree m={m} options={options} selected={d.cat} onPick={(o) => { set({ cat: o.id }); setE({ ...e, cat: undefined }); }} />}
         </>
       ) : null}
@@ -81,7 +81,7 @@ function Rules({ m }: { m: Model }) {
           <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={C.ink3} style={{ flex: 1, minHeight: 48, color: C.ink, fontFamily: F.body, fontSize: 16 }} autoCorrect={false} autoCapitalize="none" />
         </View>
       ) : null}
-      {list.length ? <List>{list.map((r) => <Row key={r.id} onPress={() => setOpen(r)} lead={<Disc icon={iconOf(r, m)} />} title={r.pattern} meta={`${MATCH[r.match_type]}, then ${whatOf(r, m)}${r.kind === 'income' ? ', income' : ''}`} end={<Icon name="chev" size={16} color={C.ink3} />} />)}</List>
+      {list.length ? <List>{list.map((r) => <Row key={r.id} onPress={() => setOpen(r)} lead={<Disc icon={iconOf(r, m)} color={r.is_blocked || r.is_shared_topup ? undefined : m.meta[r.category_id ?? '']?.color} />} title={r.pattern} meta={`${MATCH[r.match_type]}, then ${whatOf(r, m)}${r.kind === 'income' ? ', income' : ''}`} end={<Icon name="chev" size={16} color={C.ink3} />} />)}</List>
         : s ? <Panel><Empty title="No rule matches" sub="Try part of the merchant name." /></Panel>
         : <Panel><Empty title="No rules yet" sub="Make one from any transaction, or here." /><View style={{ padding: 12 }}><Btn icon="add" label="Add rule" onPress={() => setOpen('new')} /></View></Panel>}
       {open ? <RuleSheet key={open === 'new' ? 'new' : open.id} m={m} rule={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}

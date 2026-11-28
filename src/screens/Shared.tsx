@@ -58,7 +58,7 @@ function Shared({ m }: { m: Model }) {
               const mine = (100 * s * p.userShareRatio) / max, hers = (100 * s * (1 - p.userShareRatio)) / max;
               return c ? (
                 <Press key={id} scale={0.98} onPress={() => { tap(); router.push({ pathname: '/spending-transactions', params: { cat: id, scope: 'shared', ...span } }); }} style={{ gap: 6 }} accessibilityRole="button">
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name={c.icon} size={18} /><T k="strong" style={{ flex: 1 }}>{c.name}</T><T k="num">{kr(s, true)}</T></View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name={c.icon} size={18} color={c.color} /><T k="strong" style={{ flex: 1 }}>{c.name}</T><T k="num">{kr(s, true)}</T></View>
                   <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: C.track }}>
                     <View style={{ width: `${mine}%`, backgroundColor: C.ink }} /><View style={{ width: `${hers}%`, backgroundColor: C.partner }} />
                   </View>

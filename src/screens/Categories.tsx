@@ -12,7 +12,7 @@ import { Gate } from '@/ui/kit/money';
 import { DeleteAsk, FormErr, IconPick, useSaver } from '@/ui/kit/forms';
 
 // The category colour column stays filled for older clients; the app draws no category colours.
-const DEFAULT_COLOR = '#7C5CFF';
+const DEFAULT_COLOR = '#BDA8FC';
 const AMOUNT_ERR = 'Type an amount, like 1500 or 89,50.';
 type Edit = { id: string } | { id: null; parentId: string | null };
 
@@ -69,13 +69,13 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
   const kidsList = c && c.level === 1 ? (
     <View style={{ gap: 6 }}>
       <T k="meta">Subcategories</T>
-      {kids.length ? <List>{kids.map((k) => <Row key={k.id} lead={<Disc icon={k.icon} />} title={k.name} end={<Icon name="chev" size={16} color={C.ink3} />} onPress={() => onOpen({ id: k.id })} />)}</List> : <Panel><Empty title="No subcategories" sub="" /></Panel>}
+      {kids.length ? <List>{kids.map((k) => <Row key={k.id} lead={<Disc icon={k.icon} color={k.color} />} title={k.name} end={<Icon name="chev" size={16} color={C.ink3} />} onPress={() => onOpen({ id: k.id })} />)}</List> : <Panel><Empty title="No subcategories" sub="" /></Panel>}
       <Btn kind="link" icon="add" label="Add subcategory" onPress={() => onOpen({ id: null, parentId: c.id })} />
     </View>
   ) : null;
   if (c && readOnly) return (
     <Sheet open onClose={onClose} title={c.name}>
-      <View style={{ alignItems: 'center', gap: 10, paddingVertical: 12 }}><Disc icon={c.icon} /><T k="note" style={{ textAlign: 'center' }}>{c.name} is a system category. It can’t be changed or deleted.</T></View>
+      <View style={{ alignItems: 'center', gap: 10, paddingVertical: 12 }}><Disc icon={c.icon} color={c.color} /><T k="note" style={{ textAlign: 'center' }}>{c.name} is a system category. It can’t be changed or deleted.</T></View>
       {kidsList}
     </Sheet>
   );
@@ -132,7 +132,7 @@ function Categories({ m }: { m: Model }) {
   const row = (c: CategoryRow, sub: boolean) => {
     const b = c.level === 1 ? budgetOf(c.id) : undefined;
     return (
-      <Row key={c.id} onPress={() => setEdit({ id: c.id })} lead={<View style={{ marginLeft: sub ? 24 : 0 }}><Disc icon={c.icon} /></View>} title={c.name}
+      <Row key={c.id} onPress={() => setEdit({ id: c.id })} lead={<View style={{ marginLeft: sub ? 24 : 0 }}><Disc icon={c.icon} color={c.color} /></View>} title={c.name}
         meta={b ? `Budget ${kr(b, true)}` : c.is_system ? 'System' : undefined} end={<Icon name="chev" size={16} color={C.ink3} />} />
     );
   };

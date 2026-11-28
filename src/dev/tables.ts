@@ -13,8 +13,10 @@ const uid = 'cashflow-qa-fixture';
  * places for the map, and a debt with Mother that one new transfer probably belongs to.
  */
 export function fixtureTables(scenario: QaScenario): Tables {
+  // the live palette (migration 20261128200100); children wear their parent's colour
+  const COLOR: Record<string, string> = { income: '#6FDAA1', home: '#D5B89D', groceries: '#F7A470', transport: '#7ABAF7', fun: '#DBA2ED', travel: '#6BCDE9', transfers: '#9FB4C6' };
   const category = (id: string, name: string, icon: string, parent_id: string | null = null): CategoryRow => ({
-    id, name, icon, parent_id, user_id: null, level: parent_id ? 2 : 1, is_system: true, color: '#7C5CFF',
+    id, name, icon, parent_id, user_id: null, level: parent_id ? 2 : 1, is_system: true, color: COLOR[parent_id ?? id] ?? '#A8ABB1',
   });
   const categories = [
     category('income', 'Income', 'in'),
