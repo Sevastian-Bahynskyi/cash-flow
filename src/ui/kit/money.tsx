@@ -11,7 +11,7 @@ import { normalizeMerchantLookupKey } from '@/core/domain/merchant';
 import { dayLabel, kr, minorToInput, parseAmount, shortDate, todayYmd } from '@/core/fmt';
 import { SharedRing } from '@/ui/aura/SharedRing';
 import type { CategoryOption } from '@/core/domain/categories-types';
-import { budgetColor, C, F } from './theme';
+import { C, F, tint } from './theme';
 import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
 import { countryName, flag } from '@/core/domain/trips';
 import { DebtSheet, LinkToDebt, debtTitle } from '@/screens/Debts';
@@ -24,7 +24,7 @@ export const WHO_LABEL: Record<Who, string> = { none: 'Yours', shared: `Shared w
 /** One transaction row: whose it is, name, category, amount with sign and colour. Shared rows wear the turning ring. */
 /** The merchant's logo with its category as a small badge; the plain category disc when the logo fails to load.
  *  Shared rows: the logo shrinks inside the turning ring and the badge moves in with it, so the ring stays whole. */
-function LogoDisc({ uri, icon, color, children }: { uri: string; icon: string; color: string; children?: ReactNode }) {
+function LogoDisc({ uri, icon, color, children }: { uri: string; icon: string; color?: string; children?: ReactNode }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <Disc icon={icon} color={color}>{children}</Disc>;
   return (
@@ -34,7 +34,10 @@ function LogoDisc({ uri, icon, color, children }: { uri: string; icon: string; c
       {/* logos are drawn for white pages */}
       <Image source={{ uri }} onError={() => setFailed(true)} accessibilityIgnoresInvertColors style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff' }} />
       <View style={{ position: 'absolute', left: 22, top: 22, width: 24, height: 24, borderRadius: 12, backgroundColor: C.surface2, borderWidth: 2, borderColor: C.surface, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} size={13} color={color} />
+        {/* the tint sits on an opaque disc, so the white logo never shows through it */}
+        <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: color ? tint(color) : undefined, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={icon} size={13} color={color ?? C.ink} />
+        </View>
       </View>
     </View>
   );
@@ -47,18 +50,18 @@ export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: Transac
   const pending = t.status === 'pending';
   let icon: string = meta?.icon ?? (t.kind === 'income' ? 'in' : 'other');
   let sub: string, amount: string, color: string = C.ink, small: string | null = pending ? 'Pending' : null;
-  let discBg: string = C.surface2, discInk: string = C.ink;
+  let discBg: string | undefined, discInk: string | undefined;
   if (w === 'moved' || w === 'annain' || w === 'own') {
     icon = 'moved'; sub = WHO_LABEL[w]; amount = kr(t.amount_minor); color = C.ink2; small = 'Moved';
     if (w === 'annain') { discBg = C.partner; discInk = C.onPartner; }
   } else if (t.kind === 'income') {
+    discInk = meta?.color;
     sub = (meta?.name ?? 'Income') + foreign; amount = `+${kr(t.amount_minor)}`; color = C.in; small = small ?? 'In';
   } else {
     const more = m.splitsOf.get(t.id)?.length ?? 0;
     sub = (meta?.name ?? 'No category') + (more ? ` and ${more} more` : '') + foreign; amount = kr(t.amount_minor);
     const category = categoryId ? m.byId.get(categoryId) : undefined;
-    const parent = m.parentOf(categoryId ?? t.category_id);
-    if (parent) discInk = budgetColor(parent);
+    discInk = (category ?? m.byId.get(t.category_id ?? ''))?.color;
     if (categoryId) {
       sub = category?.name ?? 'Uncategorized';
       amount = kr(m.spendingIn(t, categoryId, scope));
@@ -212,11 +215,10 @@ export function CategoryTree({ m, options, selected, disabled, onPick }: { m: Mo
   const groups = [...new Set(options.map((o) => o.parentId))];
   return (
     <List>{groups.flatMap((pid) => {
-      const color = budgetColor(m.byId.get(pid));
       const parent = options.find((o) => o.id === pid);
       return [parent, ...options.filter((o) => o.parentId === pid && o.id !== pid)].filter((o): o is CategoryOption => Boolean(o)).map((o) => (
         <Row key={o.id} disabled={disabled} selected={o.id === selected} title={o.name} onPress={() => onPick(o)}
-          lead={<View style={{ marginLeft: parent && o.id !== pid ? 24 : 0 }}><Disc icon={o.icon} color={color} bg={o.id === selected ? C.surface3 : undefined} /></View>}
+          lead={<View style={{ marginLeft: parent && o.id !== pid ? 24 : 0 }}><Disc icon={o.icon} color={o.color} /></View>}
           end={o.id === selected ? <Icon name="check" strong /> : undefined} />
       ));
     })}</List>
@@ -308,12 +310,12 @@ function PartsSheet({ t, m, onClose }: { t: TransactionRow; m: Model; onClose: (
     <Sheet open onClose={onClose} title="Parts">
       <SheetHero amount={kr(t.amount_minor)} line={t.name} />
       <List>{[
-        ...parts.map((x) => <Row key={x.id} selected={x.id === edit} onPress={() => open(x.id)} lead={<Disc icon={m.meta[x.category_id]?.icon ?? 'tag'} />} title={name(x.category_id)} meta={whoseOf(x.shared)} end={<T k="num">{kr(x.amount_minor)}</T>} />),
-        <Row key="rest" lead={<Disc icon={m.meta[t.category_id ?? '']?.icon ?? 'tag'} />} title={name(t.category_id)} meta={`The rest, ${whoseOf(t.shared).toLowerCase()}`} end={<T k="num">{kr(t.amount_minor - parts.reduce((a, x) => a + x.amount_minor, 0))}</T>} />,
+        ...parts.map((x) => <Row key={x.id} selected={x.id === edit} onPress={() => open(x.id)} lead={<Disc icon={m.meta[x.category_id]?.icon ?? 'tag'} color={m.meta[x.category_id]?.color} />} title={name(x.category_id)} meta={whoseOf(x.shared)} end={<T k="num">{kr(x.amount_minor)}</T>} />),
+        <Row key="rest" lead={<Disc icon={m.meta[t.category_id ?? '']?.icon ?? 'tag'} color={m.meta[t.category_id ?? '']?.color} />} title={name(t.category_id)} meta={`The rest, ${whoseOf(t.shared).toLowerCase()}`} end={<T k="num">{kr(t.amount_minor - parts.reduce((a, x) => a + x.amount_minor, 0))}</T>} />,
       ]}</List>
       <Sec>{editing ? 'Change this part' : 'Add a part'}</Sec>
       <Field label="Amount" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} placeholder="300" error={amount && v === null ? 'Type an amount, like 300 or 89,50.' : amount && bad ? `Only ${kr(left)} left.` : null} />
-      {cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[cat]?.icon ?? 'tag'} />} title={name(cat)} meta="Tap to change" onPress={() => setCat(null)} />]}</List>
+      {cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[cat]?.icon ?? 'tag'} color={m.meta[cat]?.color} />} title={name(cat)} meta="Tap to change" onPress={() => setCat(null)} />]}</List>
         : <CategoryTree m={m} selected={cat} onPick={(o) => setCat(o.id)} options={m.options.filter((o) => o.parentName.toLowerCase() !== 'income')} />}
       <Seg value={whose} onChange={setWhose} options={[['mine', 'Yours'], ['shared', `Shared with ${PARTNER}`]]} />
       <Btn label={editing ? 'Save' : `Add ${v && !bad ? kr(v) : 'part'}`} disabled={bad || !cat} busy={busy} onPress={() => void save()} />

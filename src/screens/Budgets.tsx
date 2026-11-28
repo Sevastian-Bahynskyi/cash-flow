@@ -190,7 +190,7 @@ function BudgetList({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Mode
                 {kids.length ? <Animated.View style={[TURN, { transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }]}><Icon name="chev" size={15} color={C.ink3} /></Animated.View> : <Icon name="chev" size={15} color={C.ink3} />}
               </View>} />,
             ...(isOpen ? kids.map((kid) => (
-              <Row key={kid.id} stackEnd={largeText} lead={<View style={{ marginLeft: largeText ? 10 : 22 }}><Disc icon={kid.icon} color={color} /></View>}
+              <Row key={kid.id} stackEnd={largeText} lead={<View style={{ marginLeft: largeText ? 10 : 22 }}><Disc icon={kid.icon} color={kid.color} /></View>}
                 title={kid.name} end={<T k="num">{kr(childSpend.get(kid.id) ?? 0, true)}</T>} onPress={() => detail(kid.id)} />
             )) : []),
             ...(isOpen ? [<Row key="details" title={<T k="meta" style={{ marginLeft: 22 }}>{cat.name} budget details</T>}
@@ -306,7 +306,7 @@ function Plan({ m }: { m: Model }) {
       <T k="note">Your spending counts your part of shared expenses. Money moved to the pot doesn’t count.</T>
       <Sec>Used categories with no budget</Sec>
       {b.unbudgeted.length ? <List>{b.unbudgeted.map((x) => (
-        <Row key={x.cat.id} disabled={!c.real} onPress={() => setEditing(x.cat)} lead={<Disc icon={x.cat.icon} />} title={x.cat.name} meta={`${kr(x.spent, true)} spent`} end={<T k="strong">Set</T>} />
+        <Row key={x.cat.id} disabled={!c.real} onPress={() => setEditing(x.cat)} lead={<Disc icon={x.cat.icon} color={x.cat.color} />} title={x.cat.name} meta={`${kr(x.spent, true)} spent`} end={<T k="strong">Set</T>} />
       ))}</List> : <Panel><Empty title="All used categories have a budget." sub="" /></Panel>}
       {editing ? <BudgetEditor cat={editing} cycle={c} spent={b.spent.get(editing.id) ?? 0} last={m.budgetsOf(m.prevOf(c)).spent.get(editing.id) ?? 0} onClose={() => setEditing(null)} /> : null}
     </Screen>

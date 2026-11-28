@@ -61,14 +61,27 @@ export function DeleteAsk({ what, busy, onYes, onNo }: { what: string; busy: boo
 }
 
 // The icon meanings a category can take.
-const PICKABLE = ['basket', 'store', 'utensils', 'cup', 'drinks', 'train', 'bus', 'taxi', 'car', 'fuel', 'house', 'city', 'bolt', 'wifi', 'phone', 'drop', 'shield', 'cross', 'heart', 'pill', 'film', 'bag', 'shirt', 'laptop', 'gift', 'plane', 'book', 'dumbbell', 'paw', 'baby', 'soap', 'receipt', 'wallet', 'gamepad', 'music', 'trend', 'briefcase', 'sack', 'ticket', 'moved', 'savings', 'grid', 'wrench', 'other'];
+const PICKABLE = [
+  'basket', 'cart', 'utensils', 'dining', 'cutlery', 'chef', 'pot', 'cup', 'drinks', 'beer', 'cocktail', 'soda', 'pizza', 'burger', 'sandwich', 'croissant', 'noodles', 'soup', 'salad', 'fish', 'meat', 'apple', 'carrot', 'icecream', 'cake', 'candy',
+  'car', 'carfront', 'taxi', 'bus', 'tram', 'train', 'bike', 'scooter', 'truck', 'caravan', 'plane', 'takeoff', 'ship', 'sailboat', 'fuel', 'ev', 'parking', 'route', 'pin',
+  'house', 'city', 'key', 'sofa', 'bed', 'bath', 'washer', 'fridge', 'cleaning', 'soap', 'hammer', 'wrench', 'paint', 'plug', 'bolt', 'flame', 'drop', 'wifi', 'shield',
+  'pulse', 'stethoscope', 'hospital', 'cross', 'pill', 'syringe', 'teeth', 'eye', 'glasses', 'bandage',
+  'care', 'heart', 'family', 'baby', 'toy', 'gem', 'paw', 'dog', 'cat', 'bone',
+  'bag', 'handbag', 'store', 'shirt', 'watch', 'sparkles', 'scissors', 'tag', 'package', 'gift',
+  'drama', 'film', 'popcorn', 'ticket', 'music', 'headphones', 'guitar', 'gamepad', 'dice', 'puzzle', 'party', 'book', 'art',
+  'briefcase', 'bank', 'cash', 'income', 'wallet', 'card', 'sack', 'owed', 'savings', 'vault', 'receipt', 'bills', 'percent', 'trend', 'refund', 'award', 'aid', 'grad', 'school', 'calc', 'moved', 'phonepay',
+  'phone', 'laptop', 'tablet', 'tv', 'monitor', 'cloud', 'sub',
+  'dumbbell', 'run', 'ball', 'trophy', 'medal', 'swim', 'mountain', 'tent', 'tree',
+  'luggage', 'hotel', 'palm', 'umbrella', 'globe', 'map', 'passport', 'flight', 'camera',
+  'flower', 'sprout', 'leaf', 'star', 'mail', 'smoke', 'dots', 'other',
+];
 
 export function IconPick({ value, onPick, extra = [] }: { value: string; onPick: (name: string) => void; extra?: string[] }) {
   return (
     <View style={{ gap: 6 }}>
       <T k="meta">Icon</T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {[...extra, ...PICKABLE].map((k) => (
+        {[...new Set([...extra, ...PICKABLE])].map((k) => (
           <Press key={k} scale={0.9} onPress={() => { tap(); onPick(k); }} accessibilityRole="button" accessibilityLabel={k} accessibilityState={{ selected: value === k }}
             style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: value === k ? C.ink : C.surface }}>
             <Icon name={k} color={value === k ? C.bg : C.ink} />

@@ -5,7 +5,7 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'ex
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { C, F, R } from './theme';
+import { C, F, R, tint } from './theme';
 import { iconFor } from './iconMap';
 import { kr } from '@/core/fmt';
 import { budgetState, type BudgetState } from '@/core/domain/budget-state';
@@ -120,11 +120,11 @@ export const Sec = ({ children, right }: { children: ReactNode; right?: ReactNod
 
 export const Panel = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[st.panel, style]}>{children}</View>;
 
-/** A round icon disc; a shared row adds the turning ring around it. */
-export function Disc({ icon, color = C.ink, bg = C.surface2, children }: { icon?: string | null; color?: string; bg?: string; children?: ReactNode }) {
+/** A round icon disc; a coloured glyph sits on a tint of its own colour. A shared row adds the turning ring around it. */
+export function Disc({ icon, color, bg, children }: { icon?: string | null; color?: string; bg?: string; children?: ReactNode }) {
   return (
     <View style={st.discSlot}>
-      <View style={[st.disc, { backgroundColor: bg }]}>{icon !== undefined ? <Icon name={icon} size={21} color={color} /> : null}</View>
+      <View style={[st.disc, { backgroundColor: bg ?? (color ? tint(color) : C.surface2) }]}>{icon !== undefined ? <Icon name={icon} size={21} color={color ?? C.ink} /> : null}</View>
       {children}
     </View>
   );
