@@ -7,7 +7,7 @@ import { findIncomeParentIds } from '@/core/domain/category-rules'
 import { buildNavigableCycles, findCycleFor, type SalaryCycle } from '@/core/domain/cycles'
 import { shareOn } from '@/core/domain/shared'
 import { costOf, partsOf, type Portion } from '@/core/domain/splits'
-import { applyTrips, placeOf as placeOfRow, travelCategoryFor, tripOn, type PlaceRow } from '@/core/domain/trips'
+import { applyTrips, locate, placeKey, travelCategoryFor, tripOn, type PlaceRow } from '@/core/domain/trips'
 import { debtsOf, linkedIds } from '@/core/domain/debts'
 import { addDays, daysBetween, todayYmd } from '@/core/fmt'
 import { supabaseUrl } from '@/lib/supabase'
@@ -34,10 +34,15 @@ function derive(t: Tables) {
   const incomeParents = findIncomeParentIds(cats)
   const isTransfer = (id: string | null): boolean => (parentOf(id)?.name.toLowerCase() ?? '') === TRANSFER
   const places = new Map<string, PlaceRow>(t.merchant_places.map((p) => [p.key, p]))
-  // Rows as the screens see them: purchases on a trip move to their Travel category (see trips.ts).
-  const tx = applyTrips(t.transactions, t.trips, places, cats, today)
-  const placeOf = (r: TransactionRow): PlaceRow | null => placeOfRow(r, places)
-  const tripOf = (r: { occurred_on: string }) => tripOn(t.trips, r.occurred_on, today)
+  // Where each row most likely was (a guessed chain city gives way to the stay's real one), then rows as the screens see them: purchases on a trip move to their Travel category (see trips.ts).
+  const where = locate(t.transactions, places, cats)
+  const tx = applyTrips(t.transactions, t.trips, places, cats, today, where)
+  const placeOf = (r: TransactionRow): PlaceRow | null => {
+    const w = where.get(r.id)
+    return w && (w.country || w.online) ? { key: placeKey(r), country_iso: w.country, city: w.city, lat: w.lat, lng: w.lng, online: w.online } : null
+  }
+  /** The trip a row is in: the one it is linked to by hand, else the one covering its date. */
+  const tripOf = (r: { occurred_on: string; trip_id?: string | null }) => (r.trip_id ? t.trips.find((x) => x.id === r.trip_id) : undefined) ?? tripOn(t.trips, r.occurred_on, today)
   const debts = debtsOf(t)
   // Transfers paying into a debt are neither spending nor income.
   const linked = linkedIds(debts)

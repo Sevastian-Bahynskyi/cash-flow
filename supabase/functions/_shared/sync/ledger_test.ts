@@ -3,6 +3,7 @@ import type { EbTransaction } from "../enable-banking.ts";
 import { DUMPS, ebRow, loadDump, party } from "../fixtures/world.ts";
 import {
   accountRole,
+  cardCurrency,
   counterpartyKey,
   effectiveDate,
   matchPendingToBooked,
@@ -119,4 +120,15 @@ Deno.test("account role from fixtures: joint by holder name, savings by SVGS", a
   assertEquals(accountRole((await loadDump(DUMPS.joint)).account), "joint");
   assertEquals(accountRole((await loadDump(DUMPS.savings)).account), "savings");
   assertEquals(accountRole((await loadDump(DUMPS.lunar)).account), "personal");
+});
+
+Deno.test("ledger: a Revolut card payment abroad gets its currency from the rate", () => {
+  const dkk = { amount_minor: -6044, currency: "DKK" };
+  const steam = { exchange_rate: 0.1335407473239135, instructed_amount: { amount: "59.84", currency: "DKK" } };
+  assertEquals(cardCurrency(dkk, steam), { currency_code: "EUR", original_amount_minor: 799, fx_rate: 7.488351 });
+  assertEquals(cardCurrency({ amount_minor: -7030, currency: "DKK" }, { exchange_rate: 0.1488025364399931 })?.currency_code, "USD");
+  // SEK and NOK overlap: unknown, the row stays DKK.
+  assertEquals(cardCurrency(dkk, { exchange_rate: 1 / 0.65 }), null);
+  assertEquals(cardCurrency(dkk, null), null);
+  assertEquals(cardCurrency({ amount_minor: -500, currency: "EUR" }, steam), null);
 });

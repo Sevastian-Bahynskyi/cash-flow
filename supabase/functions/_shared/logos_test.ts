@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { iconLinks, logoKey, parseDomains, pickApp } from "./logos.ts";
-import { parsePlaces } from "./places.ts";
+import { isChain, namesCity, parsePlaces } from "./places.ts";
 
 Deno.test("iconLinks picks the smallest sharp icon and resolves relative links", () => {
   const html = `<link rel="icon" href="/f16.png" sizes="16x16">
@@ -26,12 +26,15 @@ Deno.test("parseDomains keeps known keys and cleans or drops bad domains", () =>
   assertEquals([...got], [["netto", "netto.dk"], ["anna", null], ["x", null]]);
 });
 
-Deno.test("parsePlaces keeps located shops, nulls online ones and bad coordinates", () => {
-  const got = parsePlaces('{"results":[{"key":0,"country":"es","city":"Barcelona","lat":41.39,"lng":2.17,"online":false},{"key":"1","country":"US","city":"Cupertino","lat":37.3,"lng":-122,"online":true},{"key":"2","country":"XX1","city":"A","lat":200,"lng":0},{"key":"9","country":"DK"}]}', new Set(["0", "1", "2"]));
-  assertEquals(got.get("0"), { online: false, country_iso: "ES", city: "Barcelona", lat: 41.39, lng: 2.17 });
-  assertEquals(got.get("1"), { online: true, country_iso: null, city: null, lat: null, lng: null });
-  assertEquals(got.get("2"), { online: false, country_iso: null, city: null, lat: null, lng: null });
+Deno.test("parsePlaces keeps located shops, nulls online ones and bad coordinates, reads chain", () => {
+  const got = parsePlaces('{"results":[{"key":0,"country":"es","city":"Barcelona","lat":41.39,"lng":2.17,"online":false},{"key":"1","country":"US","city":"Cupertino","lat":37.3,"lng":-122,"online":true,"chain":true},{"key":"2","country":"XX1","city":"A","lat":200,"lng":0},{"key":"9","country":"DK"},{"key":"3","country":null,"city":null,"chain":true},{"key":"4","country":"IT","city":null,"lat":41.9,"lng":12.5}]}', new Set(["0", "1", "2", "3", "4"]));
+  assertEquals(got.get("0"), { online: false, chain: false, country_iso: "ES", city: "Barcelona", lat: 41.39, lng: 2.17 });
+  assertEquals(got.get("1"), { online: true, chain: false, country_iso: null, city: null, lat: null, lng: null });
+  assertEquals(got.get("2"), { online: false, chain: false, country_iso: null, city: null, lat: null, lng: null });
   assertEquals(got.has("9"), false);
+  assertEquals(got.get("3"), { online: false, chain: true, country_iso: null, city: null, lat: null, lng: null });
+  // A country without a city is not a point on the map.
+  assertEquals(got.get("4"), { online: false, chain: false, country_iso: "IT", city: null, lat: null, lng: null });
 });
 
 Deno.test("pickApp takes the brand's own app, never a stranger's", () => {
@@ -41,4 +44,18 @@ Deno.test("pickApp takes the brand's own app, never a stranger's", () => {
   assertEquals(pickApp(netto, "netto.dk")?.artworkUrl512, "n");
   assertEquals(pickApp([{ trackName: "Snapchat", sellerName: "Snap, Inc.", sellerUrl: "http://www.snapchat.com", artworkUrl512: "s" }], "normal.dk"), null);
   assertEquals(pickApp([{ trackName: "OK Jazz", sellerName: "Someone", sellerUrl: "", artworkUrl512: "x" }], "ok.dk"), null);
+});
+
+Deno.test("isChain: brands with branches, guessed cities and the model's flag", () => {
+  const at = (city: string | null, chain = false) => ({ online: false, chain, country_iso: "DK", city, lat: city ? 1 : null, lng: city ? 1 : null });
+  const keys = ["rema 1000", "rema 1000 tilst", "mcdonald’s", "mcdonald's - mcdtilst", "primark", "pizza kebab alassio", "sofi"];
+  assertEquals(isChain(at("Tilst"), "rema 1000", "rema 1000 Rema 1000", keys), true);
+  assertEquals(isChain(at("Tilst"), "rema 1000 tilst", "rema 1000 tilst", keys), false);
+  assertEquals(isChain(at("Aarhus"), "mcdonald’s", "mcdonald’s McDonald’s", keys), true);
+  assertEquals(isChain(at("Kiel"), "primark", "primark Primark", keys), true);
+  assertEquals(isChain(at("Alassio"), "pizza kebab alassio", "pizza kebab alassio", keys), false);
+  assertEquals(isChain(at("Aarhus"), "sofi", "sofi Sofi", keys), false);
+  assertEquals(isChain(at(null, true), "sofi", "sofi", keys), true);
+  assertEquals(namesCity("lidl198arhushasle", "Aarhus"), true);
+  assertEquals(namesCity("Milano Gae Aulenti", "Milan"), true);
 });

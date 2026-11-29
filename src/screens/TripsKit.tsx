@@ -6,10 +6,10 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { supabase } from '@/lib/supabase';
 import { useStore, write } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
-import { abroadNow, backHome, countryName, flag, HOME, isPurchase, type TripRow } from '@/core/domain/trips';
+import { abroadNow, backHome, countryName, flag, HOME, tripName, type Leg, type TripRow, type TripTx } from '@/core/domain/trips';
 import { daysBetween, kr, parseYmd, shortDate, ymd } from '@/core/fmt';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Btn, Field, Icon, List, Panel, Press, Row, Sheet, T, tap, useToast } from '@/ui/kit/ui';
+import { Btn, Disc, Field, Icon, List, Panel, Press, Row, Sheet, T, tap, useToast } from '@/ui/kit/ui';
 import { FormErr, Toggle } from '@/ui/kit/forms';
 
 type Tx = Model['tx'][number];
@@ -33,18 +33,40 @@ export function dates(a: string, b: string | null): string {
   return a.slice(0, 7) === b.slice(0, 7) && end.startsWith(dayNum(b)) ? `${dayNum(a)}–${end}` : `${shortDate(a)} – ${end}`;
 }
 
-const mostCommon = (xs: readonly string[]): string | null => {
+/** What a row cost you, in the engine's terms. */
+export const costFor = (m: Model) => (t: TripTx): number => m.mine(t as Tx);
+
+const top = (xs: readonly [string, number][]): string | null => {
   const n = new Map<string, number>();
-  for (const x of xs) n.set(x, (n.get(x) ?? 0) + 1);
-  return [...n].sort((p, q) => q[1] - p[1])[0]?.[0] ?? null;
+  for (const [k, v] of xs) n.set(k, (n.get(k) ?? 0) + v);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 };
-/** A name for a trip found abroad: the city most of its purchases were in, else the country. */
-export function nameFor(m: Model, country: string, from: string, to: string): string {
-  const cities = m.tx.filter((r) => isPurchase(r) && r.occurred_on >= from && r.occurred_on <= to).flatMap((r) => {
-    const p = m.placeOf(r);
-    return p?.country_iso === country && p.city ? [p.city] : [];
-  });
-  return mostCommon(cities) ?? countryName(country);
+/** Legs of rows already on a trip, built like findStays builds a stay's: each day is where most was spent abroad. */
+export function legsOf(m: Model, rows: readonly Tx[]): Leg[] {
+  const at = rows.flatMap((r) => { const p = m.placeOf(r); return p?.country_iso && p.country_iso !== HOME && !p.online ? [{ on: r.occurred_on, p, c: Math.max(m.mine(r), 1) }] : []; })
+    .sort((a, b) => a.on.localeCompare(b.on));
+  const legs: Leg[] = [];
+  for (const on of new Set(at.map((x) => x.on))) {
+    const day = at.filter((x) => x.on === on);
+    const country = top(day.map((x) => [x.p.country_iso as string, x.c]));
+    if (!country) continue;
+    const city = top(day.flatMap((x) => (x.p.country_iso === country && x.p.city ? [[x.p.city, x.c] as [string, number]] : [])));
+    const last = legs.at(-1);
+    if (last && last.country === country && (!city || !last.city || last.city === city)) { last.to = on; last.city ??= city; }
+    else legs.push({ country, city, from: on, to: on });
+  }
+  return legs;
+}
+/** "Milan → Alassio → Monaco": each place once, in the order you got there. */
+export const routeOf = (legs: readonly Leg[]): string => [...new Set(legs.map((l) => l.city ?? countryName(l.country)))].join(' → ');
+/** The countries in the order you got there. */
+export const countriesOf = (legs: readonly Leg[]): string[] => [...new Set(legs.map((l) => l.country))];
+/** A saved trip's route and flags: from its purchases abroad, else the country it was saved with. */
+export function placesOf(m: Model, trip: TripRow, rows: readonly Tx[]): { route: string; countries: string[] } {
+  const legs = legsOf(m, rows);
+  if (legs.length) return { route: routeOf(legs), countries: countriesOf(legs) };
+  const home = !trip.country_iso || trip.country_iso === HOME;
+  return { route: home ? 'Inside Denmark' : countryName(trip.country_iso), countries: home ? [] : [trip.country_iso as string] };
 }
 
 export type Part = { id: string; name: string; icon: string; color: string; minor: number };
@@ -75,12 +97,17 @@ export function Bar({ parts, height = 6 }: { parts: readonly Part[]; height?: nu
   );
 }
 
-/** The country's flag in a disc; a trip inside Denmark wears Denmark's. */
-export const FlagDisc = ({ iso }: { iso: string | null }) => (
-  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <Text style={{ fontSize: 20 }}>{flag(iso ?? HOME)}</Text>
-  </View>
-);
+/** The country's flag in a disc (up to three when a trip crossed borders); a trip inside Denmark wears Denmark's, an unknown country a plane. */
+export const FlagDisc = ({ iso }: { iso: string | null | readonly string[] }) => {
+  const isos = typeof iso === 'string' || iso === null ? [iso ?? HOME] : iso.slice(0, 3);
+  if (!isos.length) return <Disc icon="plane" />;
+  return (
+    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', columnGap: 1 }}
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {isos.map((x) => <Text key={x} style={{ fontSize: isos.length > 1 ? 12 : 20, lineHeight: isos.length > 1 ? 15 : undefined }}>{flag(x)}</Text>)}
+    </View>
+  );
+};
 
 /** The first trip whose days meet start..end (no end: still running). */
 export const overlapOf = (m: Model, start: string, end: string | null, except?: string): TripRow | undefined =>
@@ -91,22 +118,33 @@ export function useTrips() {
   const store = useStore();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const run = async (msg: string, q: () => PromiseLike<{ error: { message: string; code?: string } | null }>): Promise<string | null> => {
+  type Res = { error: { message: string; code?: string } | null };
+  const run = async (msg: string, q: () => PromiseLike<Res>, link: readonly string[] = []): Promise<string | null> => {
     setBusy(true);
-    try { await write(store, ['trips'], q); toast(msg); return null; } catch (e) { return e instanceof Error ? e.message : 'Not saved.'; } finally { setBusy(false); }
+    try { await write(store, link.length ? ['trips', 'transactions'] : ['trips'], q); toast(msg); return null; } catch (e) { return e instanceof Error ? e.message : 'Not saved.'; } finally { setBusy(false); }
   };
+  /** Count these purchases (bookings made before the trip) in trip `id`. */
+  const tie = async (id: string, link: readonly string[]): Promise<Res> => (link.length ? supabase.from('transactions').update({ trip_id: id }).in('id', [...link]) : { error: null });
   const say = (err: string | null): void => { if (err) toast(err, undefined, 'error'); };
-  const add = (x: Input): Promise<string | null> => (store.userId ? run('Trip saved', () => supabase.from('trips').insert({ user_id: store.userId, ...x })) : Promise.resolve('Your session ended. Sign in again.'));
-  const edit = (id: string, patch: Partial<Input>, msg = 'Saved'): Promise<string | null> => run(msg, () => supabase.from('trips').update(patch).eq('id', id));
+  const add = (x: Input, link: readonly string[] = []): Promise<string | null> => (store.userId ? run('Trip saved', async () => {
+    const r = await supabase.from('trips').insert({ user_id: store.userId, ...x }).select('id').single();
+    return r.error ? r : tie((r.data as { id: string }).id, link);
+  }, link) : Promise.resolve('Your session ended. Sign in again.'));
+  const edit = (id: string, patch: Partial<Input>, msg = 'Saved', link: readonly string[] = []): Promise<string | null> => run(msg, async () => {
+    const r = await supabase.from('trips').update(patch).eq('id', id);
+    return r.error ? r : tie(id, link);
+  }, link);
   return {
     busy, say, add, edit,
-    /** A found trip: new, or merged into the trip it overlaps in the same country; another country's trip blocks it. */
-    place: (m: Model, x: Input): Promise<string | null> => {
+    /** Count a purchase in a trip, or take it out again (id null). */
+    link: (txId: string, tripId: string | null, msg: string): Promise<string | null> => run(msg, () => supabase.from('transactions').update(tripId ? { trip_id: tripId, trip_exclude: false } : { trip_id: null, trip_exclude: true, trip_include: false }).eq('id', txId), [txId]),
+    /** A found trip: new, or merged into the trip it overlaps in the same country; another country's trip blocks it. `link`: its bookings. */
+    place: (m: Model, x: Input, link: readonly string[] = []): Promise<string | null> => {
       const o = overlapOf(m, x.start_on, x.end_on);
-      if (!o) return add(x);
+      if (!o) return add(x, link);
       if ((o.country_iso ?? HOME) !== (x.country_iso ?? HOME)) return Promise.resolve(`Overlaps ${o.name}, ${dates(o.start_on, o.end_on)}. Change that trip’s dates first.`);
       const end = o.end_on === null || x.end_on === null ? null : o.end_on > x.end_on ? o.end_on : x.end_on;
-      return edit(o.id, { start_on: o.start_on < x.start_on ? o.start_on : x.start_on, end_on: end }, `Added to ${o.name}`);
+      return edit(o.id, { start_on: o.start_on < x.start_on ? o.start_on : x.start_on, end_on: end }, `Added to ${o.name}`, link);
     },
     remove: (id: string): Promise<string | null> => run('Trip deleted', () => supabase.from('trips').delete().eq('id', id)),
   };
@@ -115,7 +153,7 @@ export function useTrips() {
 /** "Back home?": end the trip on the day of its last purchase abroad. */
 export function BackHome({ m, trip }: { m: Model; trip: TripRow }) {
   const trips = useTrips();
-  const day = backHome(trip, m.tx, m.places, m.today);
+  const day = backHome(trip, m.tx, m.places, m.today, m.cats);
   if (!day) return null;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -135,7 +173,7 @@ export function TripNow({ m }: { m: Model }) {
   const router = useRouter();
   const trips = useTrips();
   const now = m.tripOf({ occurred_on: m.today });
-  const away = now ? null : abroadNow(m.tx, m.places, m.t.trips, m.today);
+  const away = now ? null : abroadNow(m.tx, m.places, m.t.trips, m.today, m.cats);
   const key = away ? `cashflow:trip-not-now:${away.country}` : null;
   const [err, setErr] = useState<string | null>(null);
   // per country: missing while reading storage, then whether Not now was tapped in the last 14 days
@@ -149,14 +187,15 @@ export function TripNow({ m }: { m: Model }) {
     const rows = rowsOf(m, now);
     const total = totalOf(m, rows);
     const day = daysBetween(now.start_on, m.today) + 1;
+    const { route, countries } = placesOf(m, now, rows);
     return (
       <Press scale={0.98} onPress={() => openTrip(now.id, router)} accessibilityRole="button" accessibilityLabel={`${now.name}, day ${day}, ${kr(total, true)} so far`}>
         <Panel style={{ padding: 16, gap: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <FlagDisc iso={now.country_iso} />
+            <FlagDisc iso={countries} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T k="strong" numberOfLines={1}>{now.name}</T>
-              <T k="meta">Day {day}{rows.length ? '' : ', nothing spent yet'}</T>
+              <T k="meta" numberOfLines={1}>Day {day}{rows.length ? ` · ${route}` : ', nothing spent yet'}</T>
             </View>
             <Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink }} numberOfLines={1}>{kr(total, true)}</Text>
           </View>
@@ -170,7 +209,8 @@ export function TripNow({ m }: { m: Model }) {
     setDismissed((s) => ({ ...s, [key]: true }));
     AsyncStorage.setItem(key, m.today).catch(() => undefined);
   };
-  const start = (): Promise<void> => trips.place(m, { name: nameFor(m, away.country, away.since, m.today), country_iso: away.country, start_on: away.since, end_on: null }).then(setErr);
+  const legs = legsOf(m, m.tx.filter((r) => r.occurred_on >= away.since && r.occurred_on <= m.today));
+  const start = (): Promise<void> => trips.place(m, { name: legs.length ? tripName(legs) : countryName(away.country), country_iso: away.country, start_on: away.since, end_on: null }).then(setErr);
   return (
     <Panel style={{ padding: 16, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -224,12 +264,14 @@ function DateRow({ label, value, onChange }: { label: string; value: string; onC
 }
 
 /** Start a trip by hand, or edit one: name, where, the dates. No end date means still travelling. */
-export function TripForm({ m, trip, onClose }: { m: Model; trip?: TripRow; onClose: () => void }) {
+export function TripForm({ m, trip, init, link, onClose }: { m: Model; trip?: TripRow; init?: Input; link?: readonly string[]; onClose: () => void }) {
   const trips = useTrips();
-  const [name, setName] = useState(trip?.name ?? '');
-  const [iso, setIso] = useState<string | null>(trip?.country_iso === HOME ? null : trip?.country_iso ?? null);
-  const [start, setStart] = useState(trip?.start_on ?? m.today);
-  const [end, setEnd] = useState<string | null>(trip ? trip.end_on : null);
+  const from = trip ?? init;
+  const [name, setName] = useState(from?.name ?? '');
+  const [iso, setIso] = useState<string | null>(from?.country_iso === HOME ? null : from?.country_iso ?? null);
+  const [start, setStart] = useState(from?.start_on ?? m.today);
+  const [end, setEnd] = useState<string | null>(from ? from.end_on : null);
+  const later = start > m.today;
   const [pick, setPick] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const clash = overlapOf(m, start, end, trip?.id);
@@ -237,21 +279,21 @@ export function TripForm({ m, trip, onClose }: { m: Model; trip?: TripRow; onClo
     : clash ? `Overlaps ${clash.name}, ${dates(clash.start_on, clash.end_on)}.` : null;
   const save = async (): Promise<void> => {
     const x: Input = { name: name.trim(), country_iso: iso, start_on: start, end_on: end };
-    const e = trip ? await trips.edit(trip.id, x) : await trips.add(x);
+    const e = trip ? await trips.edit(trip.id, x) : await trips.add(x, link);
     if (e) setErr(e); else onClose();
   };
   return (
-    <Sheet open onClose={onClose} title={trip ? 'Edit trip' : 'Start a trip'}>
+    <Sheet open onClose={onClose} title={trip ? 'Edit trip' : init ? 'Add trip' : 'Start a trip'}>
       <Field label="Name" value={name} onChangeText={(v) => { setName(v); setErr(null); }} placeholder={iso ? countryName(iso) : 'Skagen'} autoFocus={!trip} returnKeyType="done" maxLength={60} />
       <List>{[
         <Row key="w" lead={<FlagDisc iso={iso} />} title="Where" meta={iso ? countryName(iso) : 'Inside Denmark'} end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => setPick(true)} />,
         <DateRow key="s" label="Start" value={start} onChange={(d) => { setStart(d); setErr(null); }} />,
-        <Toggle key="t" label="Still travelling" on={end === null} onChange={(v) => setEnd(v ? null : start > m.today ? start : m.today)} />,
+        <Toggle key="t" label={later ? 'No end date yet' : 'Still travelling'} on={end === null} onChange={(v) => setEnd(v ? null : start > m.today ? start : m.today)} />,
         end !== null ? <DateRow key="e" label="End" value={end} onChange={(d) => { setEnd(d); setErr(null); }} /> : null,
       ]}</List>
       <T k="note">{iso ? 'Purchases outside Denmark on these days go to Travel.' : 'Shops more than 30 km from Aarhus go to Travel on these days.'}</T>
       <FormErr err={bad ?? err} />
-      <Btn label={trip ? 'Save' : 'Start trip'} disabled={!name.trim() || Boolean(bad)} busy={trips.busy} onPress={() => void save()} />
+      <Btn label={trip ? 'Save' : init || later ? 'Save trip' : 'Start trip'} disabled={!name.trim() || Boolean(bad)} busy={trips.busy} onPress={() => void save()} />
       {pick ? <CountryPick value={iso} onClose={() => setPick(false)} onPick={(v) => { setIso(v); if (!name.trim() && v) setName(countryName(v)); }} /> : null}
     </Sheet>
   );

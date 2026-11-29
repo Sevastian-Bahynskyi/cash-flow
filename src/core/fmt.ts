@@ -16,7 +16,8 @@ function nf(currency: string, whole: boolean): Intl.NumberFormat {
 const base = 'DKK'
 
 /** "1.843 kr." / "1.843,50 kr."; `whole` drops minor units for budgets and totals. */
-export const kr = (minor: number, whole = false, currency = base): string => nf(currency, whole).format(minor / 100).replace('-', '−')
+// whole kroner round half away from zero, like the aura's big number (iOS Intl would round half to even)
+export const kr = (minor: number, whole = false, currency = base): string => nf(currency, whole).format(whole ? Math.sign(minor) * Math.round(Math.abs(minor) / 100) || 0 : minor / 100).replace('-', '−')
 export const plus = (minor: number, whole = false): string => (minor > 0 ? '+' : '') + kr(minor, whole)
 
 /** Parse a typed amount ("1500", "89,50", "1.234,5") to minor units; null when it is not an amount. */

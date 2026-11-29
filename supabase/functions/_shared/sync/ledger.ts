@@ -1,5 +1,5 @@
 // Pure helpers that turn Enable Banking rows into bank_transactions rows.
-import type { EbBalance, EbTransaction } from "../enable-banking.ts";
+import type { EbBalance, EbExchange, EbTransaction } from "../enable-banking.ts";
 
 export type LedgerStatus = "BOOK" | "PDNG" | "EXPIRED" | "REPLACED";
 
@@ -38,6 +38,24 @@ export const addDays = (date: string, days: number): string =>
   new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 
 export const toMinor = (amount: string): number => Math.round(Number(amount) * 100);
+
+// DKK per unit. Revolut gives only a rate, not the currency, so the currency is read from the rate.
+// Keep in step with migration 20261129180000_trip_signals.sql. SEK and NOK overlap, so they stay unknown.
+const DKK_PER_UNIT: [string, number, number][] = [["EUR", 7.40, 7.53], ["USD", 6.00, 7.20], ["GBP", 8.35, 9.40], ["CHF", 7.70, 8.25], ["PLN", 1.60, 1.90]];
+
+/** The currency a DKK-account card payment was made in, and its amount there; null when DKK or not known. */
+export const cardCurrency = (
+  row: { amount_minor: number; currency: string },
+  fx: EbExchange | null | undefined,
+): { currency_code: string; original_amount_minor: number; fx_rate: number } | null => {
+  const rate = Number(fx?.exchange_rate);
+  if (row.currency !== "DKK" || !(rate > 0)) return null;
+  const instructed = fx?.instructed_amount;
+  const local = instructed?.currency === row.currency ? Math.abs(toMinor(instructed.amount)) : Math.abs(row.amount_minor);
+  const code = DKK_PER_UNIT.find(([, lo, hi]) => 1 / rate >= lo && 1 / rate <= hi)?.[0];
+  if (!code || local === 0) return null;
+  return { currency_code: code, original_amount_minor: Math.round(local * rate), fx_rate: Math.round(1e6 / rate) / 1e6 };
+};
 
 const sha256Hex = async (text: string): Promise<string> => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));

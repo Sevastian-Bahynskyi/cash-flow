@@ -1,12 +1,13 @@
 // Self-check for trips and debts: node scripts/check-trips.ts
 import assert from 'node:assert/strict';
-import { abroadNow, applyTrips, backHome, pastTrips, travelCategoryFor, type PlaceRow, type TripRow } from '../src/core/domain/trips.ts';
+import { abroadNow, applyTrips, backHome, bookedFor, findStays, locate, pastTrips, travelCategoryFor, tripName, type PlaceRow, type TripRow } from '../src/core/domain/trips.ts';
 import { applyEvent, eventKindFor } from '../src/core/domain/debts.ts';
 
 const cats = [
   { id: 'food', name: 'Food', parent_id: null }, { id: 'groc', name: 'Groceries', parent_id: 'food' },
   { id: 'bills', name: 'Bills', parent_id: null }, { id: 'travel', name: 'Travel', parent_id: null },
   { id: 'tfood', name: 'Food', parent_id: 'travel' }, { id: 'tstay', name: 'Stay', parent_id: 'travel' },
+  { id: 'ttrans', name: 'Transport', parent_id: 'travel' }, { id: 'rent', name: 'Rent', parent_id: null },
 ];
 assert.equal(travelCategoryFor(cats, 'groc'), 'tfood');
 assert.equal(travelCategoryFor(cats, 'bills'), null);
@@ -32,6 +33,70 @@ assert.equal(backHome(trip, [row('a', 'Mercadona', '2026-08-06')], places, '2026
 // Past trips: 3 purchases abroad with small gaps, then a lone one far later.
 const past = pastTrips([row('1', 'Mercadona', '2026-03-01'), row('2', 'Mercadona', '2026-03-03'), row('3', 'Mercadona', '2026-03-06'), row('4', 'Mercadona', '2026-05-01')], places, [], '2026-09-01');
 assert.deepEqual(past.map((p) => [p.country, p.start_on, p.end_on, p.count]), [['ES', '2026-03-01', '2026-03-06', 3]]);
+
+// Summer trip as the old app stored it: euro rows, manual countries partly wrong, chains geocoded to Rome/Paris/Aarhus.
+const P = (key: string, country_iso: string | null, city: string | null, extra: Partial<PlaceRow> = {}): [string, PlaceRow] => [key, { key, country_iso, city, lat: city ? 1 : null, lng: city ? 1 : null, online: false, ...extra }];
+const sp = new Map<string, PlaceRow>([
+  P('atm transport', 'IT', 'Milan'), P('high tower in milan', 'IT', 'Milan'), P('carrefour', 'IT', 'Rome'), P('mcdonalds', 'DK', 'Aarhus'),
+  P('souvenir store', 'FR', 'Paris'), P('alassio hotel', 'IT', 'Alassio'), P('tickets alassio', 'IT', 'Alassio'), P('stand by monaco', 'MC', 'Monaco'),
+  P('monoprix', 'FR', null, { chain: true }), P('trentalia', 'IT', 'Rome'), P('rema 1000', 'DK', 'Aarhus'), P('rent', 'DK', 'Aarhus'), P('dsb', 'DK', 'Aarhus'),
+  P('supermarket shop', 'DK', 'Aarhus'), P('dinner together', 'DK', 'Copenhagen'), P('lime', null, null, { online: true }), P('trainline', null, null, { online: true }), P('getyourguide', null, null, { online: true }), P('claude', null, null, { online: true }),
+]);
+const eur = { currency_code: 'EUR' };
+const summer = [
+  row('dsb', 'DSB', '2026-04-25', 'ttrans', { mcc: '4112' }), row('b1', 'Trainline', '2026-06-22', 'ttrans'), row('b2', 'Trentalia', '2026-06-22', 'ttrans', { country_iso: 'DK' }), row('b3', 'Getyourguide', '2026-06-23', 'tfood'),
+  row('h1', 'Rema 1000', '2026-06-24'), row('a1', 'ATM transport', '2026-06-24', 'ttrans', eur), row('a2', 'Carrefour', '2026-06-25', 'groc', eur), row('a3', 'High Tower In Milan', '2026-06-25', 'groc', eur),
+  row('a4', 'Lime', '2026-06-26', 'ttrans', eur), row('a5', 'Souvenir store', '2026-06-28', 'groc', { ...eur, country_iso: 'FR' }), row('a6', 'Souvenir store', '2026-06-29', 'groc', { ...eur, country_iso: 'FR' }),
+  row('a7', 'Alassio Hotel', '2026-06-30', 'tstay', { ...eur, country_iso: 'FR' }),
+  row('n1', 'Rent', '2026-07-01', 'rent'), row('n2', 'Top up', '2026-07-01', 'groc'), row('n3', 'IF - BS IF SKADEFORSIKRING', '2026-07-01', 'groc'),
+  row('a8', 'Carrefour', '2026-07-02', 'groc', { ...eur, country_iso: 'DK' }), row('a9', 'McDonalds', '2026-07-02', 'groc', eur), row('a10', 'Tickets alassio', '2026-07-03', 'ttrans', eur),
+  row('a11', 'Monoprix', '2026-07-03', 'groc', eur), row('a12', 'Stand By Monaco', '2026-07-05', 'groc', eur), row('a13', 'Carrefour', '2026-07-05', 'groc', eur), row('a14', 'City Locker', '2026-07-06', 'tstay', eur),
+  // Typed in kroner: on the way out it is home, on the last day it is the stay (the chain's Aarhus is a guess).
+  row('h0', 'Fuel', '2026-06-24', 'ttrans'), row('a15', 'McDonalds', '2026-07-06', 'groc', { source: 'manual' }),
+  // Bank rows in kroner at real Danish shops during the stay: someone at home, not the trip.
+  row('h3', 'Supermarket shop', '2026-07-02', 'groc', { source: 'bank' }), row('h4', 'Dinner together', '2026-07-03', 'groc', { source: 'bank' }),
+  row('h2', 'Rema 1000', '2026-07-07'),
+  // Paid abroad online, from home: never a stay.
+  row('o1', 'Claude', '2026-10-26', 'groc', { currency_code: 'USD' }), row('o2', 'Claude', '2026-10-27', 'groc', { currency_code: 'USD' }), row('o3', 'Claude', '2026-10-28', 'groc', { currency_code: 'USD' }),
+];
+const at = locate(summer, sp, cats);
+// Guessed chain cities give way to the real city of the stay; a wrong manual country never beats a named place.
+assert.deepEqual(['a1', 'a2', 'a7', 'a8', 'a9', 'a13', 'a14'].map((id) => at.get(id)!.city), ['Milan', 'Milan', 'Alassio', 'Alassio', 'Alassio', 'Monaco', 'Monaco']);
+// A city named the next day beats a manual country; with none that near, the manual country stays.
+assert.deepEqual([at.get('a6')!.country, at.get('a6')!.city, at.get('a5')!.country, at.get('a5')!.city], ['IT', 'Alassio', 'FR', null]);
+// A one-country chain keeps its country even beside a named city.
+assert.deepEqual([at.get('a11')!.country, at.get('a11')!.city], ['FR', null]);
+assert.equal(at.get('n1')!.sure, 'none');
+const stays = findStays(summer, sp, [], '2026-11-29', undefined, cats);
+assert.equal(stays.length, 1);
+const st = stays[0]!;
+assert.deepEqual([st.start_on, st.end_on, [...st.countries].sort()], ['2026-06-24', '2026-07-06', ['FR', 'IT', 'MC']]);
+// Home on the way out (Rema 1000, fuel), rent and transfers on 1 Jul stay out (and do not end the stay).
+assert.deepEqual(st.ids, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a13', 'a14', 'a15']);
+assert.equal(tripName(st.legs), 'Milan, Alassio & Monaco');
+assert.deepEqual(st.legs.map((l) => [l.country, l.city, l.from.slice(5), l.to.slice(5)]), [['IT', 'Milan', '06-24', '06-26'], ['FR', null, '06-28', '06-28'], ['IT', 'Alassio', '06-29', '07-03'], ['MC', 'Monaco', '07-05', '07-06']]);
+assert.deepEqual(st.booked, ['b1', 'b2', 'b3']);
+const summerTrip: TripRow = { ...trip, id: 'summer', name: 'Summer', country_iso: 'IT', start_on: '2026-06-24', end_on: '2026-07-06' };
+assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats), ['b1', 'b2', 'b3']);
+// A booking goes to the first trip after it, not to a later one.
+const later: TripRow = { ...summerTrip, id: 'later', start_on: '2026-09-01', end_on: '2026-09-05' };
+assert.deepEqual(bookedFor(later, summer, sp, undefined, cats, [summerTrip, later]), []);
+assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats, [summerTrip, later]), ['b1', 'b2', 'b3']);
+assert.equal(tripName([]), 'Trip abroad');
+assert.equal(tripName([{ country: 'IT', city: null, from: '2026-06-24', to: '2026-06-27' }, { country: 'FR', city: null, from: '2026-06-28', to: '2026-06-29' }]), 'Italy & France');
+// A saved trip covers it: nothing to suggest; a row linked by hand joins its trip whatever its date.
+assert.equal(findStays(summer, sp, [summerTrip], '2026-11-29', undefined, cats).length, 0);
+const applied = applyTrips(summer.map((r) => (r.id === 'b1' ? { ...r, trip_id: 'summer' } : r)), [summerTrip], sp, cats, '2026-11-29');
+const byId = new Map(applied.map((r) => [r.id, r]));
+assert.equal(byId.get('b1')!.trip_id, 'summer');
+assert.equal(byId.get('a2')!.category_id, 'tfood');
+assert.equal(byId.get('n1')!.trip_id, undefined);
+assert.equal(byId.get('h1')!.trip_id, undefined);
+assert.deepEqual(abroadNow(summer, sp, [], '2026-07-02', cats), { country: 'IT', since: '2026-06-30', count: 3 });
+assert.equal(abroadNow(summer, sp, [], '2026-10-28', cats), null);
+assert.equal(backHome({ ...summerTrip, end_on: null }, summer, sp, '2026-07-09', cats), '2026-07-06');
+// A day with only purchases at home splits a stay even inside the 3-day gap.
+assert.equal(findStays([row('1', 'Mercadona', '2026-03-01'), row('2', 'Mercadona', '2026-03-02'), row('h', 'Netto', '2026-03-04'), row('3', 'Mercadona', '2026-03-06')], places, [], '2026-09-01').length, 0);
 
 // Debts: money in grows a loan, money out repays it; undo restores.
 assert.equal(eventKindFor('loan', { kind: 'income' }), 'borrowed');
