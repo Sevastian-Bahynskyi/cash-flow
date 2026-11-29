@@ -1,17 +1,29 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useStore } from '@/core/data/store';
-import type { Model } from '@/core/data/model';
+import type { Cycle, Model } from '@/core/data/model';
 import { pot } from '@/core/data/pot';
 import { kr, shortDate } from '@/core/fmt';
 import { PARTNER } from '@/core/partner';
-import { AuraPager } from '@/ui/aura/AuraPager';
+import { AuraPager, type AuraPage } from '@/ui/aura/AuraPager';
 import { C } from '@/ui/kit/theme';
 import { Btn, Empty, Header, Icon, List, Panel, Press, Row, Screen, Sec, Seg, T, tap } from '@/ui/kit/ui';
 import { Gate, TxRow, useDetail } from '@/ui/kit/money';
 
 type Per = 'cycle' | 'year' | 'all';
+type Pot = ReturnType<typeof pot>;
+
+/** The pot's aura page: what is left, and who put in what. */
+function potPage(p: Pot, key: string, label: string, past: boolean): AuraPage {
+  const empty = !p.totalTopupTotal && !p.sharedExpenseTotal;
+  return {
+    key, mood: 'shared', label, amountMinor: p.sharedBalance, navigationLabel: label,
+    line: empty ? 'Nothing shared yet.' : p.sharedBalance < 0 ? 'More spent than put in.' : past ? 'Put in minus spent.' : 'Left in the pot.',
+    subline: `You put in ${kr(p.meTopupTotal, true)} · ${PARTNER} ${kr(p.gfTopupTotal, true)}`,
+    bars: p.totalTopupTotal ? [{ label: 'You put in', share: p.meTopupTotal / p.totalTopupTotal }, { label: `${PARTNER} put in`, share: p.gfTopupTotal / p.totalTopupTotal }] : undefined,
+  };
+}
 
 /** The pot you share: who put in what, what you spent together, and your part, inferred from top-ups. */
 function Shared({ m }: { m: Model }) {
@@ -19,34 +31,39 @@ function Shared({ m }: { m: Model }) {
   const router = useRouter();
   const store = useStore();
   const { height } = useWindowDimensions();
+  const params = useLocalSearchParams<{ cycle?: string }>();
   const [per, setPer] = useState<Per>('cycle');
+  // every cycle up to this one, swiped through like on the Cycle tab
+  const cycles = useMemo(() => (m.current ? m.cycles.slice(0, m.cycles.indexOf(m.current) + 1) : []), [m]);
+  const [picked, setPicked] = useState(params.cycle);
+  const c: Cycle | null = cycles.find((x) => x.id === picked) ?? m.current;
+  const isCurrent = c?.id === m.current?.id;
   const year = m.today.slice(0, 4);
-  const rows = per === 'cycle' ? m.tx.filter(m.inCycle(m.current)) : per === 'year' ? m.tx.filter((r) => r.occurred_on.startsWith(year)) : m.tx;
+  const rows = per === 'cycle' ? m.tx.filter(m.inCycle(c)) : per === 'year' ? m.tx.filter((r) => r.occurred_on.startsWith(year)) : m.tx;
   const p = pot(m, rows);
+  const cyclePages = useMemo(() => cycles.map((x) => potPage(pot(m, m.tx.filter(m.inCycle(x))), x.id, x.id === m.current?.id ? 'The pot you share' : `${x.name} cycle`, x.id !== m.current?.id)), [m, cycles]);
   const byCat = new Map<string, number>();
   for (const r of p.spentRows) for (const x of m.portions(r, 'shared')) { const c = m.parentOf(x.category_id); if (c && x.minor) byCat.set(c.id, (byCat.get(c.id) ?? 0) + x.minor); }
   // the period's dates, for the drill-down to its purchases
-  const span = per === 'cycle' && m.current ? { from: m.current.startOn, ...(m.current.endOnExclusive ? { until: m.current.endOnExclusive } : {}) } : per === 'year' ? { from: `${year}-01-01`, until: `${Number(year) + 1}-01-01` } : {};
+  const span = per === 'cycle' && c ? { from: c.startOn, ...(c.endOnExclusive ? { until: c.endOnExclusive } : {}) } : per === 'year' ? { from: `${year}-01-01`, until: `${Number(year) + 1}-01-01` } : {};
   const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const max = cats[0]?.[1] ?? 1;
   const recent = [...rows].reverse().filter((r) => m.sharedSome(r) || r.is_shared_topup);
   const tops = [...p.topups].reverse();
-  const label = per === 'cycle' ? `${m.current?.name ?? 'This'} cycle` : per === 'year' ? year : 'All time';
+  const label = per === 'cycle' ? `${c?.name ?? 'This'} cycle` : per === 'year' ? year : 'All time';
   const header = <Header overAura back title={`With ${PARTNER}`} sub={label} />;
   const empty = !p.totalTopupTotal && !p.sharedExpenseTotal;
 
   return (
     <Screen onRefresh={store.sync} pad={false} header={
-      <AuraPager height={Math.round(height * 0.6)} header={header} pages={[{
-        key: 'shared', mood: 'shared', label: 'The pot you share', amountMinor: p.sharedBalance,
-        line: empty ? 'Nothing shared yet.' : p.sharedBalance < 0 ? 'More spent than put in.' : 'Left in the pot.',
-        subline: `You put in ${kr(p.meTopupTotal, true)} · ${PARTNER} ${kr(p.gfTopupTotal, true)}`,
-        bars: p.totalTopupTotal ? [{ label: 'You put in', share: p.meTopupTotal / p.totalTopupTotal }, { label: `${PARTNER} put in`, share: p.gfTopupTotal / p.totalTopupTotal }] : undefined,
-      }]} />
+      per === 'cycle' && cyclePages.length > 1
+        ? <AuraPager key={`cycle:${cyclePages.map((x) => x.key).join(':')}`} height={Math.round(height * 0.6)} header={header} pages={cyclePages}
+            navigation={{ currentIndex: Math.max(0, cycles.findIndex((x) => x.id === c?.id)), onChange: (page) => setPicked(page.key) }} />
+        : <AuraPager key={per} height={Math.round(height * 0.6)} header={header} pages={[potPage(p, 'shared', 'The pot you share', false)]} />
     }>
       <View style={{ paddingHorizontal: 16, gap: 12, paddingTop: 16 }}>
         <Seg value={per} onChange={setPer} options={[['cycle', 'Cycle'], ['year', 'Year'], ['all', 'All time']]} />
-        {empty ? <Panel><Empty title={`Nothing shared ${per === 'cycle' ? 'this cycle' : per === 'year' ? `in ${year}` : 'yet'}`} sub="Top-ups into the joint account and what you spend from it arrive from the bank." /></Panel> : (
+        {empty ? <Panel><Empty title={`Nothing shared ${per === 'cycle' ? (isCurrent ? 'this cycle' : `in the ${c?.name} cycle`) : per === 'year' ? `in ${year}` : 'yet'}`} sub="Top-ups into the joint account and what you spend from it arrive from the bank." /></Panel> : (
           <>
             <Panel style={{ padding: 16, gap: 6 }}>
               <T>Your share of {kr(p.sharedExpenseTotal, true)} spent together is <T k="strong">{kr(p.userEffectiveShare, true)}</T></T>
@@ -71,7 +88,7 @@ function Shared({ m }: { m: Model }) {
             {tops.length ? <List>{tops.slice(0, 12).map((t) => (
               <Row key={t.id} onPress={() => open(t)} lead={<View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.shared_participant === 'gf' ? C.partner : C.ink, alignItems: 'center', justifyContent: 'center' }}><Icon name="in" color={C.bg} /></View>}
                 title={t.shared_participant === 'gf' ? `${PARTNER} put in` : 'You put in'} meta={shortDate(t.occurred_on)} end={<T k="num">{kr(t.amount_minor, true)}</T>} />
-            ))}</List> : <Panel><Empty title={`No top-ups ${per === 'cycle' ? 'this cycle' : 'yet'}.`} sub="" /></Panel>}
+            ))}</List> : <Panel><Empty title={`No top-ups ${per === 'cycle' ? (isCurrent ? 'this cycle' : `in the ${c?.name} cycle`) : 'yet'}.`} sub="" /></Panel>}
             <Sec right={<Btn kind="link" label="All" onPress={() => router.push('/spending-transactions?shared=1' as never)} />}>Latest together</Sec>
             {recent.length ? <List>{recent.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="Nothing yet." sub="" /></Panel>}
           </>
