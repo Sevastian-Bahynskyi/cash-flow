@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { Canvas, Fill, Shader, useClock } from '@shopify/react-native-skia';
 import { useDerivedValue, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
@@ -14,10 +14,12 @@ type Props = {
   /** Fractional page index: 1.5 is halfway between the second and third mood. Omit for a single mood. */
   position?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
+  /** Skia drawn over the aura, in the same canvas. */
+  children?: ReactNode;
 };
 
 /** The living aura behind a money screen. Colours and shape follow `position`, so a swipe morphs one mood into the next. */
-export function Aura({ moods, position, style }: Props) {
+export function Aura({ moods, position, style, children }: Props) {
   const size = useSharedValue({ width: 0, height: 0 });
   const clock = useClock();
   const reduce = useReducedMotion();
@@ -58,6 +60,7 @@ export function Aura({ moods, position, style }: Props) {
         <Fill>
           <Shader source={auraEffect} uniforms={uniforms} />
         </Fill>
+        {children}
       </Canvas>
     </View>
   );

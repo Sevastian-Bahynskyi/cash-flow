@@ -60,6 +60,27 @@ Deno.test("own moves: a Lunar card top-up paired with a joint TOPUP is the owner
   assertEquals(labels.get("gf")?.shared_participant, "gf");
 });
 
+Deno.test("joint top-ups: same amount, same day by your card and the partner's; one Lunar debit pairs with yours", () => {
+  const out = tx({ id: "out", creditor_name: "Revolut**2222*", remittance: "Revolut**2222*", amount_minor: -200000, booking_date: "2026-11-27" });
+  const joint = (id: string, card: string) =>
+    tx({ id, bank: "revolut", account_role: "joint", amount_minor: 200000, booking_date: "2026-11-27", remittance: `Apple Pay Top-Up by *${card}`, bank_code: "TOPUP" });
+  // Partner's row first, so input order cannot pick the owner's.
+  const rows = [out, joint("gf", "8888"), joint("me", "1111")];
+  for (const partnerCardSuffixes of [undefined, ["8888"]]) {
+    const labels = classify(ctx({ partnerCardSuffixes }), rows);
+    assertEquals([labels.get("me")?.shared_participant, labels.get("me")?.name], ["me", "Your top-up"]);
+    assertEquals([labels.get("gf")?.shared_participant, labels.get("gf")?.name], ["gf", "Partner's top-up"]);
+  }
+});
+
+Deno.test("joint top-ups: a known partner card is the partner's even when it is the only equal-amount match", () => {
+  const out = tx({ id: "out", creditor_name: "Revolut**2222*", remittance: "Revolut**2222*", amount_minor: -50000, booking_date: "2026-11-12" });
+  const gf = tx({ id: "gf", bank: "revolut", account_role: "joint", amount_minor: 50000, booking_date: "2026-11-12", remittance: "Apple Pay Top-Up by *8888", bank_code: "TOPUP" });
+  const labels = classify(ctx({ partnerCardSuffixes: ["8888"], ownCardSuffixes: ["8888"] }), [out, gf]);
+  assertEquals([labels.get("gf")?.shared_participant, labels.get("gf")?.is_shared_topup], ["gf", true]);
+  assertEquals(labels.get("out")?.movement, "moved"); // unpaired: no joint top-up of yours behind it
+});
+
 Deno.test("unknown rows wait for AI and only ask inside the 30-day window", () => {
   const fresh = one(ctx(), tx({ creditor_name: "Zzq Unknown Place" }));
   const old = one(ctx(), tx({ creditor_name: "Zzq Unknown Place", booking_date: "2026-09-01" }));

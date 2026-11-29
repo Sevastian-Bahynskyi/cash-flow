@@ -76,6 +76,7 @@ const LOAD: { [K in TableName]: (uid: string) => Promise<Tables[K]> } = {
   trips: () => all((a, b) => sb.from('trips').select('id,user_id,name,country_iso,start_on,end_on,created_at').order('start_on', { ascending: false }).order('id').range(a, b)),
   merchant_places: () => all((a, b) => sb.from('merchant_places').select('key,country_iso,city,lat,lng,online').order('key').range(a, b)),
   merchant_logos: () => all((a, b) => sb.from('merchant_logos').select('key,path').not('path', 'is', null).order('key').range(a, b)),
+  payment_cards: () => all((a, b) => sb.from('payment_cards').select('user_id,suffix,owner,label,bank,seen_count,last_seen_on,created_at,updated_at').order('suffix').range(a, b)),
 };
 const NAMES = Object.keys(LOAD) as TableName[];
 const cacheKey = (uid: string): string => `cashflow:data:${uid}`;
@@ -129,9 +130,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(cacheKey(userId));
-        const cached = raw ? (JSON.parse(raw) as { t: Omit<Tables, 'shared_budgets' | 'merchant_logos' | 'trips' | 'merchant_places'> & Partial<Tables>; at: number }) : null;
+        const cached = raw ? (JSON.parse(raw) as { t: Omit<Tables, 'shared_budgets' | 'merchant_logos' | 'trips' | 'merchant_places' | 'payment_cards'> & Partial<Tables>; at: number }) : null;
         // a device copy from before shared budgets existed has no such table yet
-        if (alive && cached && !tablesRef.current) { setTables({ shared_budgets: [], merchant_logos: [], trips: [], merchant_places: [], ...cached.t }); setLoadedAt(cached.at); setStatus('ready'); }
+        if (alive && cached && !tablesRef.current) { setTables({ shared_budgets: [], merchant_logos: [], trips: [], merchant_places: [], payment_cards: [], ...cached.t }); setLoadedAt(cached.at); setStatus('ready'); }
       } catch { /* no device copy */ }
       if (alive) await reload();
       if (alive) await sync();

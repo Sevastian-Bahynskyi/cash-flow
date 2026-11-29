@@ -114,6 +114,7 @@ function SettingsBody({ m }: { m: Model }) {
       <Me />
       <List>{[
         <NavRow key="b" href="/bank" icon="bank" name="Accounts & sync" sub="Banks, balances, savings goals" />,
+        <NavRow key="cards" href="/cards" icon="card" name="Cards" sub="Whose card is whose" />,
         <NavRow key="c" href="/categories" icon="tag" name="Categories" />,
         <NavRow key="r" href="/rules" icon="rule" name="Merchant rules" />,
         <NavRow key="t" href="/trips" icon="plane" name="Trips" sub="Spending abroad, trip by trip" />,

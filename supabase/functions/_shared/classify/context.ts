@@ -18,7 +18,7 @@ const fail = (what: string, message: string): never => {
 
 export async function loadContext(db: SupabaseClient, userId: string, now = new Date().toISOString().slice(0, 10)): Promise<Ctx> {
   // Categories include the system rows (user_id null); rules, memory, people and profile are per user only.
-  const [cats, rules, memory, people, profile, salary] = await Promise.all([
+  const [cats, rules, memory, people, profile, salary, cards] = await Promise.all([
     db.from("categories").select("id, name, parent_id").or(`user_id.eq.${userId},user_id.is.null`).overrideTypes<CategoryRef[], { merge: false }>(),
     db.from("merchant_category_rules").select("pattern, kind, category_id, canonical_merchant, is_blocked").eq("user_id", userId).overrideTypes<RuleRow[], { merge: false }>(),
     db.from("merchant_category_memory").select("normalized_merchant, kind, category_id, canonical_merchant, support_ratio").eq("user_id", userId).overrideTypes<MemoryRow[], { merge: false }>(),
@@ -26,6 +26,8 @@ export async function loadContext(db: SupabaseClient, userId: string, now = new 
     db.from("profiles").select("own_card_suffixes").eq("user_id", userId).maybeSingle().overrideTypes<{ own_card_suffixes: string[] } | null, { merge: false }>(),
     db.from("transactions").select("occurred_on").eq("user_id", userId).eq("is_salary", true).neq("status", "void")
       .order("occurred_on", { ascending: false }).limit(1).overrideTypes<{ occurred_on: string }[], { merge: false }>(),
+    db.from("payment_cards").select("suffix, owner").eq("user_id", userId).not("owner", "is", null)
+      .overrideTypes<{ suffix: string; owner: "me" | "partner" }[], { merge: false }>(),
   ]);
   if (cats.error) fail("categories", cats.error.message);
   if (rules.error) fail("rules", rules.error.message);
@@ -33,6 +35,7 @@ export async function loadContext(db: SupabaseClient, userId: string, now = new 
   if (people.error) fail("people", people.error.message);
   if (profile.error) fail("profile", profile.error.message);
   if (salary.error) fail("last salary", salary.error.message);
+  if (cards.error) fail("payment cards", cards.error.message);
 
   // Your hand-entered rows only; bank rows never vote on your own labels.
   const manual: { name: string; category_id: string }[] = [];
@@ -52,6 +55,8 @@ export async function loadContext(db: SupabaseClient, userId: string, now = new 
   }
 
   const categories = cats.data ?? [];
+  const cardsOf = (owner: "me" | "partner"): string[] => (cards.data ?? []).filter((c) => c.owner === owner).map((c) => c.suffix);
+  const partnerCardSuffixes = cardsOf("partner");
   return {
     now,
     categories,
@@ -59,7 +64,9 @@ export async function loadContext(db: SupabaseClient, userId: string, now = new 
     memory: (memory.data ?? []).map((m) => ({ ...m, kind: toTxKind(m.kind), support_ratio: m.support_ratio === null ? null : Number(m.support_ratio) })),
     people: (people.data ?? []).map((p) => ({ ...p, kind: toKind(p.kind) })),
     ownerLabels: deriveOwnerLabels(manual.map((r) => ({ merchant_key: merchantKey(r.name), category_id: r.category_id })), categories),
-    ownCardSuffixes: profile.data?.own_card_suffixes ?? [],
+    // A card the owner marked as the partner's never counts as own, even if the old profile list still has it.
+    ownCardSuffixes: [...new Set([...cardsOf("me"), ...(profile.data?.own_card_suffixes ?? [])])].filter((s) => !partnerCardSuffixes.includes(s)),
+    partnerCardSuffixes,
     lastSalaryOn: salary.data?.[0]?.occurred_on ?? null,
   };
 }

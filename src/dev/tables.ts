@@ -59,6 +59,7 @@ export function fixtureTables(scenario: QaScenario): Tables {
     merchant_logos: [],
     trips: [],
     merchant_places: [],
+    payment_cards: [],
     transfer_people: [],
     profile: { display_name: 'Cashflow QA', avatar_url: null },
     bank_connections: [],
@@ -67,6 +68,9 @@ export function fixtureTables(scenario: QaScenario): Tables {
     transaction_splits: [],
   };
   if (scenario === 'empty') return tables;
+  const card = (suffix: string, owner: 'me' | 'partner' | null, bank: string, seen_count: number, label: string | null = null) =>
+    ({ user_id: uid, suffix, owner, label, bank, seen_count, last_seen_on: ymd(new Date()), created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z' });
+  tables.payment_cards.push(card('4857', 'me', 'revolut', 42, 'Everyday'), card('2210', 'partner', 'lunar', 17), card('9031', null, 'lunar', 3));
 
   const today = new Date();
   const payday = scenario === 'payday';

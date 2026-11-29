@@ -521,7 +521,40 @@ const mirrorNewRows = async (
     const { error: insertError } = await db.from("transactions").insert(batch);
     fail("transactions insert", insertError);
   }
+  // Settings lists these cards so the owner can say whose each one is; a failure here never fails the sync.
+  try {
+    await noteTopupCards(db, userId, rows.map(({ row, date, account }) => ({ remittance: row.remittance, bank_code: row.bank_code, amount_minor: row.amount_minor, date, bank: account.bank })));
+  } catch (cardError) {
+    console.warn("[sync] payment cards not updated", { error: errorMessage(cardError) });
+  }
   return inserts.length;
+};
+
+// Top-up cards ("Apple Pay Top-Up by *NNNN") in newly mirrored rows: add them, bump seen_count/last_seen_on, never touch owner.
+export const noteTopupCards = async (
+  db: SupabaseClient,
+  userId: string,
+  rows: { remittance: string | null; bank_code: string | null; amount_minor: number; date: string; bank: string }[],
+): Promise<void> => {
+  const seen = new Map<string, { n: number; last: string; bank: string }>();
+  for (const r of rows) {
+    const suffix = r.bank_code === "TOPUP" && r.amount_minor > 0 ? r.remittance?.match(/\*(\d{4})/)?.[1] : undefined;
+    if (!suffix) continue;
+    const s = seen.get(suffix);
+    seen.set(suffix, { n: (s?.n ?? 0) + 1, last: s && s.last > r.date ? s.last : r.date, bank: r.bank });
+  }
+  if (seen.size === 0) return;
+  const { data, error } = await db.from("payment_cards").select("suffix, seen_count, last_seen_on").eq("user_id", userId).in("suffix", [...seen.keys()])
+    .overrideTypes<{ suffix: string; seen_count: number; last_seen_on: string | null }[], { merge: false }>();
+  fail("payment_cards select", error);
+  const before = new Map((data ?? []).map((c) => [c.suffix, c]));
+  const payload = [...seen].map(([suffix, s]) => {
+    const old = before.get(suffix);
+    const last = old?.last_seen_on && old.last_seen_on > s.last ? old.last_seen_on : s.last;
+    return { user_id: userId, suffix, bank: s.bank, seen_count: (old?.seen_count ?? 0) + s.n, last_seen_on: last };
+  });
+  const { error: upsertError } = await db.from("payment_cards").upsert(payload, { onConflict: "user_id,suffix" });
+  fail("payment_cards upsert", upsertError);
 };
 
 type PersonRow = { id: string; name: string; normalized_name: string; kind: PersonKind; alias_of: string | null };
