@@ -162,13 +162,33 @@ export function fixtureTables(scenario: QaScenario): Tables {
   place('metro barcelona', 'ES', 'Barcelona', 41.3874, 2.1686);
   place('museu de la xocolata', 'ES', 'Barcelona', 41.3874, 2.1686);
   place('terrazza ravello', 'ES', 'Barcelona', 41.3874, 2.1686);
-  // Rome three months ago, never saved as a trip: the app offers it.
+  // Milan to Monaco three months ago, paid in euro, never saved as a trip: the app offers it. Carrefour was geocoded to Rome
+  // by name only (a guess the app must not trust), and Trainline was booked from home before.
+  const eur = (r: TransactionRow): TransactionRow => ({ ...r, currency_code: 'EUR', original_amount_minor: Math.round(r.amount_minor / 7.46), fx_rate: 7.46 });
   tables.transactions.push(
-    abroad('rome-1', 'Trattoria da Enzo', at(-3, 10), 42_000, 'coffee', 'trattoria da enzo'),
-    abroad('rome-2', 'Trenitalia', at(-3, 11), 31_000, 'train', 'trenitalia roma'),
-    abroad('rome-3', 'Conad', at(-3, 12), 19_500, 'supermarket', 'conad roma'),
+    abroad('it-0', 'Trainline', at(-3, 2), 64_000, 'train', 'trainline'),
+    ...[
+      abroad('it-1', 'High Tower In Milan', at(-3, 10), 42_000, 'coffee', 'high tower in milan'),
+      abroad('it-2', 'Carrefour', at(-3, 11), 19_500, 'supermarket', 'carrefour'),
+      abroad('it-3', 'Milano Gae Aulenti', at(-3, 11), 23_000, 'coffee', 'milano gae aulenti'),
+      abroad('it-4', 'Alassio Hotel', at(-3, 12), 160_000, 'coffee', 'alassio hotel'),
+      abroad('it-5', 'Pizza Kebab Alassio', at(-3, 13), 9_800, 'coffee', 'pizza kebab alassio'),
+      abroad('it-6', 'Carrefour', at(-3, 14), 14_200, 'supermarket', 'carrefour'),
+      abroad('it-7', 'Nice Etoile', at(-3, 15), 31_000, 'coffee', 'nice etoile'),
+      abroad('it-8', 'Stand By Monaco', at(-3, 16), 27_000, 'coffee', 'stand by monaco'),
+    ].map(eur),
   );
-  for (const key of ['trattoria da enzo', 'trenitalia roma', 'conad roma']) place(key, 'IT', 'Rome', 41.9028, 12.4964);
+  place('trainline', null, null, null, null, true);
+  place('high tower in milan', 'IT', 'Milan', 45.4642, 9.19);
+  place('milano gae aulenti', 'IT', 'Milan', 45.4842, 9.19);
+  place('carrefour', 'IT', 'Rome', 41.9028, 12.4964);
+  place('alassio hotel', 'IT', 'Alassio', 44.0079, 8.173);
+  place('pizza kebab alassio', 'IT', 'Alassio', 44.0079, 8.173);
+  place('nice etoile', 'FR', 'Nice', 43.7102, 7.262);
+  place('stand by monaco', 'MC', 'Monaco', 43.7384, 7.4246);
+  // A trip two months ahead, its train booked already.
+  tables.trips.push({ id: 'trip-ahead', user_id: uid, name: 'Milan', country_iso: 'IT', start_on: ymd(at(2, 10)), end_on: ymd(at(2, 14)), created_at: ymd(today) });
+  tables.transactions.push({ ...abroad('it-9', 'TRENITALIA - LEFRECCE', at(0, 1), 52_000, 'train', 'trenitalia - lefrecce'), mcc: '4112' } as TransactionRow);
   if (scenario === 'travel') {
     tables.transactions.push(
       abroad('lis-1', 'Pastéis de Belém', new Date(today.getTime() - 86_400_000), 9_200, 'coffee', 'pasteis de belem'),

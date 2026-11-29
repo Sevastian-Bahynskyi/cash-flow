@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { EbClient, EbTransaction, PsuHeaders } from "../enable-banking.ts";
-import { DUMPS, type EbDump, loadDump, OWN_CARD_SUFFIXES, OWNER, PARTNER } from "../fixtures/world.ts";
+import { DUMPS, type EbDump, ebRow, loadDump, OWN_CARD_SUFFIXES, OWNER, PARTNER } from "../fixtures/world.ts";
 import { classify } from "../classify/engine.ts";
 import { loadContext } from "../classify/context.ts";
 import { type Labeler, syncUser } from "./run.ts";
@@ -172,6 +172,20 @@ Deno.test({ name: "sync: EUR rows mirror as DKK at 7.46 with original kept", ...
     assert(r);
     assertEquals([r.kind, r.currency_code, r.original_amount_minor, r.amount_minor, r.converted_amount_minor, Number(r.fx_rate)], ["expense", "EUR", 1200, 8952, 8952, 7.46]);
     assertEquals(r.budget_effect_minor, -8952);
+  } finally {
+    await w.cleanup();
+  }
+}});
+
+Deno.test({ name: "sync: a DKK card payment abroad keeps its currency (read from the rate) and its merchant code", ...opts, fn: async () => {
+  const w = await world(["revolutPersonal"]);
+  try {
+    const steam = { ...ebRow({ transaction_amount: { currency: "DKK", amount: "60.44" }, merchant_category_code: "5816" }),
+      exchange_rate: { exchange_rate: "0.1335407473239135", instructed_amount: { amount: "59.84", currency: "DKK" }, unit_currency: "DKK" } };
+    for (const d of w.bank.dumps.values()) d.raw = [steam];
+    await syncUser(db, w.eb, noLabels, w.userId, "cron", null);
+    const { data } = await db.from("transactions").select("currency_code, original_amount_minor, amount_minor, fx_rate, mcc").eq("user_id", w.userId);
+    assertEquals(data?.map((r) => [r.currency_code, r.original_amount_minor, r.amount_minor, Number(r.fx_rate), r.mcc]), [["EUR", 799, 6044, 7.488351, "5816"]]);
   } finally {
     await w.cleanup();
   }

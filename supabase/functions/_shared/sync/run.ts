@@ -1,12 +1,13 @@
 // One sync run for one user: Enable Banking -> bank ledger -> transactions.
 // The service-role client is passed in; every query here is filtered by user_id.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import type { EbAccountDetails, EbClient, PsuHeaders } from "../enable-banking.ts";
+import type { EbAccountDetails, EbClient, EbExchange, PsuHeaders } from "../enable-banking.ts";
 import { personKeys, personMatcher, type PersonKind } from "../classify/engine.ts";
 import { linkHistory } from "../link-history.ts";
 import {
   accountRole,
   addDays,
+  cardCurrency,
   DAY_MS,
   effectiveDate,
   type LedgerStatus,
@@ -97,17 +98,18 @@ type BankRow = {
   remittance: string | null;
   mcc: string | null;
   bank_code: string | null;
+  fx: EbExchange | null;
 };
 
 const BANK_ROW_COLUMNS =
-  "id, account_id, status, booking_date, value_date, transaction_date, amount_minor, currency, creditor_name, debtor_name, remittance, mcc, bank_code";
+  "id, account_id, status, booking_date, value_date, transaction_date, amount_minor, currency, creditor_name, debtor_name, remittance, mcc, bank_code, fx:raw->exchange_rate";
 
 // shortcut: fixed EUR->DKK rate (DKK is pegged within ±2.25%); switch to the bank's exchange_rate or a daily rate if a non-EUR currency appears.
 const DKK_PER = { DKK: 1, EUR: 7.46 } as const;
 
 const MIRROR_STATUS: Record<"BOOK" | "PDNG", "booked" | "pending"> = { BOOK: "booked", PDNG: "pending" };
 
-type AmountRow = DatedRow & { amount_minor: number; currency: string };
+type AmountRow = DatedRow & { amount_minor: number; currency: string; fx?: EbExchange | null };
 
 // The bank's latest amount and date for a mirrored row; null for a currency without a rate.
 const mirrorAmounts = (row: AmountRow) => {
@@ -116,7 +118,7 @@ const mirrorAmounts = (row: AmountRow) => {
   const date = effectiveDate(row);
   const original = Math.abs(row.amount_minor);
   const converted = Math.round(original * rate);
-  return { amount_minor: converted, original_amount_minor: original, converted_amount_minor: converted, ...(date ? { occurred_on: date } : {}) };
+  return { amount_minor: converted, original_amount_minor: original, converted_amount_minor: converted, ...cardCurrency(row, row.fx), ...(date ? { occurred_on: date } : {}) };
 };
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
@@ -291,7 +293,7 @@ const syncAccount = async (
   }
   for (const change of statusChanges) {
     const row = byExtId.get(change.ext_id);
-    if (change.status === "BOOK" && row) await setMirrorAmounts(db, userId, change.id, row);
+    if (change.status === "BOOK" && row) await setMirrorAmounts(db, userId, change.id, { ...row, fx: row.raw.exchange_rate });
   }
 
   // Pending -> booked under a new ext_id: the mirrored row moves to the booked bank row.
@@ -506,6 +508,9 @@ const mirrorNewRows = async (
       original_amount_minor: original,
       converted_amount_minor: converted,
       fx_rate: rate,
+      // A card payment abroad: the currency it was made in, so trips can see it.
+      ...cardCurrency(row, row.fx),
+      mcc: row.mcc,
       merchant_key: label?.merchant_key ?? null,
       movement,
       paid_by: label?.paid_by ?? null,

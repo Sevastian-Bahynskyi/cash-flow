@@ -19,7 +19,12 @@ export type EbTransaction = {
   remittance_information?: string[] | null;
   merchant_category_code?: string | null;
   bank_transaction_code?: { code?: string | null } | null;
+  exchange_rate?: EbExchange | null;
 };
+
+// Revolut sets it on card payments in another currency: the rate is foreign units per account unit,
+// the instructed amount is in the account's currency.
+export type EbExchange = { exchange_rate?: string | number | null; instructed_amount?: { amount: string; currency: string } | null };
 
 export type EbBalance = {
   balance_amount: { amount: string; currency: string };

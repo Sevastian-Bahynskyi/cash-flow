@@ -256,7 +256,8 @@ function CategoryPick({ t, m, onClose }: { t: TransactionRow; m: Model; onClose:
       {onTrip ? null : <Seg value={mode} onChange={setMode} options={[['once', 'Just this one'], ['always', 'Always']]} />}
       {mode === 'always' ? <T k="note" style={{ paddingHorizontal: 4 }}>{t.name} goes here every time{same.length ? `, and ${same.length} more in the Inbox` : ''}.</T> : null}
       <CategoryTree m={m} disabled={busy} selected={t.category_id} onPick={(o) => void choose({ id: o.id, name: o.name })}
-        options={m.options.filter((o) => (income ? o.parentName.toLowerCase() === 'income' && o.parentId !== o.id : o.parentName.toLowerCase() !== 'income'))} />
+        // Travel is about one trip, so it never becomes an Always rule and is not offered there
+        options={m.options.filter((o) => (income ? o.parentName.toLowerCase() === 'income' && o.parentId !== o.id : o.parentName.toLowerCase() !== 'income' && (mode === 'once' || o.parentName.toLowerCase() !== 'travel')))} />
     </Sheet>
   );
 }
@@ -335,6 +336,8 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
   const place = m.placeOf(t);
   const where = place && !place.online && place.country_iso ? `${flag(place.country_iso)} ${place.city ? `${place.city}, ` : ''}${countryName(place.country_iso)}` : null;
   const onTrip = (t as { trip_id?: string }).trip_id;
+  // counted in the trip by hand (a booking made before it): leaving it out also drops the link
+  const linkedRaw = Boolean(onTrip && (m.t.transactions.find((r) => r.id === t.id) as { trip_id?: string | null } | undefined)?.trip_id);
   // Any purchase inside a trip's dates can be counted in or left out of it.
   const trip = onTrip ? m.t.trips.find((x) => x.id === onTrip) : t.kind === 'expense' && !t.counterparty_person_id && !t.is_shared_topup ? m.tripOf(t) : null;
   const [debtOpen, setDebtOpen] = useState(false);
@@ -379,7 +382,7 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
         !neutral && !t.needs_review ? <Row key="c" lead={<Disc icon="tag" />} title="Change category" onPress={() => setPick('cat')} /> : null,
         !neutral && !toPerson && t.kind === 'expense' ? <Row key="s" lead={<Disc icon="split" />} title={splits.length ? 'Change parts' : 'Split into parts'} meta={splits.length ? undefined : `Another category, or shared with ${PARTNER}`} onPress={() => setPick('split')} /> : null,
         trip && onTrip ? <Row key="t" disabled={busy} lead={<Disc icon="plane" />} title="Not part of the trip" meta={`It goes back to ${home && m.meta[home] ? m.meta[home].label : 'its own category'}`}
-          onPress={() => void act('Left out of the trip', () => supabase.from('transactions').update({ trip_exclude: true, trip_include: false }).eq('id', t.id))} /> : null,
+          onPress={() => void act('Left out of the trip', () => supabase.from('transactions').update({ trip_exclude: true, trip_include: false, ...(linkedRaw ? { trip_id: null } : {}) }).eq('id', t.id))} /> : null,
         trip && !onTrip ? <Row key="t2" disabled={busy} lead={<Disc icon="plane" />} title={`Count it in ${trip.name}`}
           onPress={() => void act(`Counted in ${trip.name}`, () => supabase.from('transactions').update({ trip_exclude: false, trip_include: true }).eq('id', t.id))} /> : null,
         debt ? <Row key="dd" lead={<Disc icon={debt.kind === 'loan' ? 'loan' : 'owed'} />} title="See the debt" meta={debtTitle(debt)} onPress={() => setDebtOpen(true)} /> : null,

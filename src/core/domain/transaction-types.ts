@@ -44,6 +44,10 @@ export type TransactionRow = TransactionInsert & {
   trip_include?: boolean;
   /** The bank text of the shop's branch; places are looked up by it (see trips.ts placeKey). */
   place_key?: string | null;
+  /** Card merchant code from the bank row (Lunar has it, Revolut does not). */
+  mcc?: string | null;
+  /** Tied to this trip by hand, whatever its date ("Count it in this trip"). Wins over date logic. */
+  trip_id?: string | null;
   budget_effect_minor?: number;
   personal_effect_minor?: number;
   shared_effect_minor?: number;
