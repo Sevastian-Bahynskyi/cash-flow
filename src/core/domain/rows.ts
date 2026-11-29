@@ -16,6 +16,8 @@ export type BankAccountRow = { id: string; connection_id: string; name: string |
 export type MerchantLogoRow = { key: string; path: string }
 export type SyncRunRow = { id: string; trigger: 'cron' | 'user'; started_at: string; finished_at: string | null; ok: boolean | null; error: string | null }
 export type SplitRow = { id: string; user_id: string; transaction_id: string; category_id: string; amount_minor: number; shared: boolean; note: string | null; created_at: string }
+/** A card seen on bank rows, by its last 4 digits; the owner says whose it is. */
+export type PaymentCardRow = { user_id: string; suffix: string; owner: 'me' | 'partner' | null; label: string | null; bank: string | null; seen_count: number; last_seen_on: string | null; created_at: string; updated_at: string }
 export type ProfileRow = { display_name: string | null; avatar_url: string | null }
 
 export const normalizeTransferPersonName = (value: string): string =>

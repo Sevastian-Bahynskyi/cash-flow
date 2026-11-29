@@ -67,6 +67,7 @@ export type Ctx = {
   people: PersonRef[];
   ownerLabels: Map<string, OwnerLabel>; // merchant_key -> your majority label (see deriveOwnerLabels)
   ownCardSuffixes: string[];
+  partnerCardSuffixes?: string[]; // cards the owner marked as the partner's (payment_cards.owner = 'partner')
   lastSalaryOn?: string | null; // date of the newest salary already saved; a second pay within 20 days is extra income
 };
 
@@ -228,6 +229,7 @@ export function classify(ctx: Ctx, txs: BankTx[]): Map<string, Label> {
   const familyNames = namesOf("family");
   const has = (text: string, names: readonly string[]): boolean => names.some((n) => ` ${text} `.includes(` ${n} `));
   const ownCards = new Set(ctx.ownCardSuffixes);
+  const partnerCards = new Set(ctx.partnerCardSuffixes ?? []);
 
   // Rules and memory with the 21 audit fixes applied: payment rails (Zettle, SumUp, Klarna) are not merchants.
   const audit = new Map(knowledge.rule_audit.map((a) => [a.pattern, parseAuditSuggestion(a.suggested)]));
@@ -250,17 +252,21 @@ export function classify(ctx: Ctx, txs: BankTx[]): Map<string, Label> {
   const text = (t: BankTx): string =>
     ((t.amount_minor < 0 || t.bank_code === "CARD_REFUND" ? t.creditor_name : t.debtor_name) || t.remittance || t.bank_code || "").trim();
   const lunarToRevolut = txs.filter((t) => t.bank === "lunar" && t.amount_minor < 0 && /revolut/i.test(text(t)));
-  const topups = txs.filter((t) => t.bank_code === "TOPUP" && t.amount_minor > 0);
+  const topupCard = (t: BankTx): string | null => suffixOf(text(t), /\*(\d{4})/);
+  // A partner's card top-up is never the owner's Lunar money, so it never pairs.
+  const topups = txs.filter((t) => t.bank_code === "TOPUP" && t.amount_minor > 0 && !partnerCards.has(topupCard(t) ?? ""));
   const pairedTopup = new Set<string>();
   const pairDest = new Map<string, AccountRole>();
   const suffixDest = new Map<string, Map<AccountRole, number>>();
   for (const o of lunarToRevolut) {
+    // Equal-amount candidates: an own card first (same-day same-amount top-ups by both of you), then the nearest day.
+    const rank = (u: BankTx): number => (ownCards.has(topupCard(u) ?? "") ? 0 : 10) + dayDiff(o.booking_date, u.booking_date);
     let best: BankTx | null = null;
     for (const u of topups) {
       if (pairedTopup.has(u.id) || u.amount_minor !== -o.amount_minor) continue;
       const d = dayDiff(o.booking_date, u.booking_date);
       if (d < 0 || d > 3) continue;
-      if (!best || d < dayDiff(o.booking_date, best.booking_date)) best = u;
+      if (!best || rank(u) < rank(best)) best = u;
     }
     if (!best) continue;
     pairedTopup.add(best.id);
@@ -295,7 +301,7 @@ export function classify(ctx: Ctx, txs: BankTx[]): Map<string, Label> {
       const sfx = suffixOf(raw, /\*(\d{4})/);
       const paired = pairedTopup.has(t.id);
       if (isJoint) {
-        const mine = Boolean(sfx && ownCards.has(sfx)) || paired;
+        const mine = !partnerCards.has(sfx ?? "") && (Boolean(sfx && ownCards.has(sfx)) || paired);
         return {
           category_id: transferId, movement: "topup", confidence: paired ? 0.97 : 0.85, reason_source: "transfer",
           is_shared_topup: true, shared_participant: mine ? "me" : "gf", name: mine ? "Your top-up" : "Partner's top-up",

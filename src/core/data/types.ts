@@ -4,9 +4,9 @@ import type { SavingsAccountRow, SavingsEventRow } from '@/core/domain/savings-t
 import type { LoanRow, LoanEventRow } from '@/core/domain/loans-types'
 import type { ReceivableRow, ReceivableEventRow } from '@/core/domain/receivables-types'
 import type { TripRow, PlaceRow } from '@/core/domain/trips'
-import type { BudgetRow, MerchantRuleRow, TransferPersonRow, ProfileRow, BankConnectionRow, BankAccountRow, SyncRunRow, SplitRow, MerchantLogoRow } from '@/core/domain/rows'
+import type { BudgetRow, MerchantRuleRow, TransferPersonRow, ProfileRow, BankConnectionRow, BankAccountRow, SyncRunRow, SplitRow, MerchantLogoRow, PaymentCardRow } from '@/core/domain/rows'
 
-export type { TransactionRow, TransactionInsert, CategoryRow, CategoryOverrideRow, SavingsAccountRow, SavingsEventRow, LoanRow, LoanEventRow, ReceivableRow, ReceivableEventRow, BudgetRow, MerchantRuleRow, TransferPersonRow, ProfileRow, BankConnectionRow, BankAccountRow, SyncRunRow, SplitRow, MerchantLogoRow, TripRow, PlaceRow }
+export type { TransactionRow, TransactionInsert, CategoryRow, CategoryOverrideRow, SavingsAccountRow, SavingsEventRow, LoanRow, LoanEventRow, ReceivableRow, ReceivableEventRow, BudgetRow, MerchantRuleRow, TransferPersonRow, ProfileRow, BankConnectionRow, BankAccountRow, SyncRunRow, SplitRow, MerchantLogoRow, PaymentCardRow, TripRow, PlaceRow }
 
 /** Everything the screens read, loaded once per session. */
 export type Tables = {
@@ -34,5 +34,7 @@ export type Tables = {
   trips: TripRow[]
   /** Where merchants are; filled by the sync function. */
   merchant_places: PlaceRow[]
+  /** Cards seen on bank rows; the owner says whose each is. */
+  payment_cards: PaymentCardRow[]
 }
 export type TableName = keyof Tables
