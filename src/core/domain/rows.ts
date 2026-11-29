@@ -1,5 +1,5 @@
 // Row types for the tables the app reads.
-export type BudgetRow = { id: string; user_id: string; category_id: string; salary_cycle_id: string; amount_minor: number; notes: string | null; created_at: string }
+export type BudgetRow = { id: string; user_id: string; category_id: string; salary_cycle_id: string; amount_minor: number; usual_minor: number | null; notes: string | null; created_at: string }
 export type MerchantRuleRow = {
   id: string; user_id: string
   match_target: 'normalized_merchant' | 'raw_text' | 'bank_category' | 'sender' | 'receiver'

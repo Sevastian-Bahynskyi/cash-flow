@@ -126,10 +126,10 @@ export function fixtureTables(scenario: QaScenario): Tables {
     );
     tables.transaction_splits.push({ id: `split-${month}`, user_id: uid, transaction_id: `gift-${month}`, category_id: 'coffee', amount_minor: 8000, shared: false, note: null, created_at: day(18) });
     for (const [category_id, limit] of Object.entries(limits)) {
-      tables.budgets.push({ id: `budget-${month}-${category_id}`, user_id: uid, category_id, salary_cycle_id: salary, amount_minor: limit, notes: null, created_at: day(1) });
+      tables.budgets.push({ id: `budget-${month}-${category_id}`, user_id: uid, category_id, salary_cycle_id: salary, amount_minor: limit, usual_minor: null, notes: null, created_at: day(1) });
     }
     for (const [category_id, limit] of Object.entries(sharedLimits)) {
-      tables.shared_budgets.push({ id: `shared-budget-${month}-${category_id}`, user_id: uid, category_id, salary_cycle_id: salary, amount_minor: limit, notes: null, created_at: day(1) });
+      tables.shared_budgets.push({ id: `shared-budget-${month}-${category_id}`, user_id: uid, category_id, salary_cycle_id: salary, amount_minor: limit, usual_minor: null, notes: null, created_at: day(1) });
     }
   }
 
