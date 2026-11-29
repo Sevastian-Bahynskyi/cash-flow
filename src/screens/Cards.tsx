@@ -29,16 +29,15 @@ function CardsBody() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 140 }} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
-        <Header back title="Cards" sub="Tell the app whose each card is" />
+        <Header back title="Cards" sub="Joint top-ups count for the card’s owner" />
         <View style={{ paddingHorizontal: 16, gap: 18 }}>
-          {open ? <T k="note">{open === 1 ? 'One card has no owner yet.' : `${open} cards have no owner yet.`} Tap a card to say whose it is.</T> : null}
+          {open ? <T k="note">{open === 1 ? 'One card has no owner yet' : `${open} cards have no owner yet`}</T> : null}
           {cards.length ? cards.map((c, i) => (
             <Animated.View key={c.suffix} layout={MOVE}>
               <PayCard card={c} index={i} w={width - 32} onSave={onSave(c)} startFlipped={flip === c.suffix} />
             </Animated.View>
-          )) : <Empty title="No cards yet." sub="They show up after your bank syncs." />}
+          )) : <Empty title="No cards yet" sub="They show up after your bank syncs." />}
           <FormErr err={err} />
-          {cards.length ? <T k="note">Top-ups into the joint account count for whoever owns the card.</T> : null}
         </View>
       </ScrollView>
     </View>

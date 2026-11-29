@@ -108,7 +108,7 @@ export function useTrips() {
       const end = o.end_on === null || x.end_on === null ? null : o.end_on > x.end_on ? o.end_on : x.end_on;
       return edit(o.id, { start_on: o.start_on < x.start_on ? o.start_on : x.start_on, end_on: end }, `Added to ${o.name}`);
     },
-    remove: (id: string): Promise<string | null> => run('Trip deleted. Its purchases are back in their own categories.', () => supabase.from('trips').delete().eq('id', id)),
+    remove: (id: string): Promise<string | null> => run('Trip deleted', () => supabase.from('trips').delete().eq('id', id)),
   };
 }
 

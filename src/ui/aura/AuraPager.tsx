@@ -146,7 +146,7 @@ function AuraPageView({ page, width, height, unit, index, position, compact = fa
   });
 
   return (
-    <View style={[styles.page, compact && styles.compact, { width, height }]} accessible accessibilityLabel={`${page.label}. ${amount} ${unit}. ${page.line}. ${page.subline ?? ''}`}>
+    <View style={[styles.page, compact && styles.compact, { width, height }]} accessible accessibilityLabel={`${page.label}. ${amount} ${unit}. ${page.line ? `${page.line}. ` : ''}${page.subline ?? ''}`}>
       <Animated.View style={[styles.mid, compact && { marginTop: 0 }, leave]}>
         <View style={styles.labelRow}>
           {page.labelMark}
@@ -157,7 +157,7 @@ function AuraPageView({ page, width, height, unit, index, position, compact = fa
           <HeatNumber text={amount} size={size} maxWidth={width - 56 - 36} ink={ink} active={active} />
           <Text style={[styles.unit, { color: ink }]}>{unit}</Text>
         </View>
-        <Text style={[styles.line, { color: ink }]}>{page.line}</Text>
+        {page.line ? <Text style={[styles.line, { color: ink }]}>{page.line}</Text> : null}
         {page.subline ? <Text style={[styles.subline, { color: ink }]}>{page.subline}</Text> : null}
       </Animated.View>
       {page.bars ? (

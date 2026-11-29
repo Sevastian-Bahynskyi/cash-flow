@@ -261,7 +261,7 @@ function Glow({ t, phase, x, y, size, color, name }: { t: SharedValue<number>; p
 
 function SettingsDemo({ active }: { active: boolean }) {
   const t = useLoop(active, 4400, 0.8);
-  const rows: [string, string][] = [['tag', 'Categories'], ['rule', 'Merchant rules'], ['bank', 'Accounts & sync'], ['plane', 'Trips'], ['help', 'How Cashflow works']];
+  const rows: [string, string][] = [['tag', 'Categories'], ['rule', 'Merchant rules'], ['bank', 'Accounts & sync'], ['card', 'Cards'], ['help', 'How Cashflow works']];
   return (
     <View style={{ gap: 10 }}>
       {rows.map(([icon, name], i) => (
@@ -277,22 +277,22 @@ function SettingsDemo({ active }: { active: boolean }) {
 
 type Chapter = { mood: Mood; title: string; why: string; how: string[]; demo: (p: { active: boolean; w: number }) => ReactNode };
 const CHAPTERS: Chapter[] = [
-  { mood: 'pay', title: 'Your money, payday to payday', why: 'Cashflow reads your banks by itself and shows what is left until the next salary.', demo: PaydayDemo,
-    how: ['A cycle starts the day your salary lands and ends the day before the next one.', 'The banks sync three times a day. Pull down on any screen to sync now.', 'On Cycle, swipe the big number sideways to see earlier cycles.'] },
-  { mood: 'calm', title: 'Budgets', why: 'A limit for each category in this cycle, so you know what you can still spend.', demo: BudgetsDemo,
-    how: ['Budgets tab, tap a category, then Set budget.', 'White is fine. Amber means going fast: more spent than days gone. Coral is over.', 'Cycle plan shows what you can really save: salary, minus spending, minus the room left in budgets.'] },
+  { mood: 'pay', title: 'Your money, payday to payday', why: 'Salary comes in, budgets cover your spending, the rest is saved.', demo: PaydayDemo,
+    how: ['A cycle starts the day your salary lands and ends the day before the next one.', 'The banks sync three times a day. Pull down on Budgets, Cycle or Activity to sync now.', 'On Cycle, swipe the big number sideways to see what earlier cycles saved.'] },
+  { mood: 'calm', title: 'Budgets', why: 'A budget for each category in this cycle, so you know what you can still spend.', demo: BudgetsDemo,
+    how: ['Budgets tab, tap a category, then Set budget.', 'White is fine. Amber means going fast: more spent than days gone. Coral is over.', 'Savings shows what you can really save: salary, minus spending, minus what is left in budgets.'] },
   { mood: 'ahead', title: 'Activity and the Inbox', why: 'Every payment from the bank, already sorted into a category.', demo: ActivityDemo,
     how: ['A red number on Activity means something new waits in the Inbox.', 'The Inbox holds only purchases the app was unsure about. Tap Yes, or change it.', 'Search finds a name, a note, a category or a date like 24.11.'] },
   { mood: 'over', title: 'Fix one purchase', why: 'When a category is wrong, or one payment was really several things.', demo: SplitDemo,
-    how: ['Tap a purchase, then Change category. Always makes that shop go there every time.', 'Split into parts: 300 kr. was a gift, the rest was shopping. Each part counts in its own category.', `Mark a part Shared with ${PARTNER} and only your share of it counts.`] },
+    how: ['Tap a purchase, then Change category. Switch to Always first, and that shop goes there every time.', 'Split into parts: 300 kr. was a gift, the rest was shopping. Each part counts in its own category.', `Mark a part Shared with ${PARTNER} and only your share of it counts.`] },
   { mood: 'shared', title: `The pot with ${PARTNER}`, why: 'The joint account you both put money into for shared things.', demo: PotDemo,
-    how: [`People, then With ${PARTNER}: what each of you put in and what you spent together.`, 'Your share follows what you each put in. Nobody types a ratio.', 'Shared purchases carry a turning ring.'] },
+    how: [`Cycle or People, then With ${PARTNER}: what each of you put in and your shared spending.`, 'Your share follows what you each put in.', 'Shared purchases carry a turning ring.'] },
   { mood: 'calm', title: 'Debts, only when you say so', why: 'Lent money or borrowed it? Keep track until it is settled.', demo: DebtDemo,
     how: ['People, then New debt. Pick the person and which way it goes.', 'Tick their bank transfers that belong to it, or type cash paid outside the bank.', 'When they send money again, People asks: add it to the debt? You say Add or No.'] },
   { mood: 'pay', title: 'Trips', why: 'Holiday spending stays apart from your everyday budgets.', demo: TripDemo,
-    how: ['After two card payments abroad, Activity asks if you are there. Tap Start trip.', 'Shops there move to Travel. Rent and subscriptions stay where they are.', 'Settings, then Trips: every trip with its total. A purchase can be left out with Not part of the trip.'] },
+    how: ['After two card payments abroad, Activity asks if you are there. Tap Start trip.', 'Shops there move to Travel. Rent and subscriptions stay where they are.', 'Cycle, then Trips: every trip with its total. A purchase can be left out with Not part of the trip.'] },
   { mood: 'over', title: 'Where it went', why: 'Which categories took the most, against the cycle before.', demo: MapDemo,
-    how: ['Cycle, then Where it went. Look at a week, a cycle or a year.', 'Tap a category to see its purchases.', 'The map button shows a glow wherever you paid, city by city.'] },
+    how: ['Cycle, then Where it went. Look at a week, a cycle or a year.', 'Tap a category to see its purchases.', 'Spending map shows a glow wherever you paid, city by city.'] },
   { mood: 'calm', title: 'Make it yours', why: 'Categories, rules and your bank connection live in Settings.', demo: SettingsDemo,
     how: ['Categories: add, rename and pick icons.', 'Merchant rules: one shop name always goes to one category.', 'Accounts & sync: your banks, balances and savings goals. This guide is here too, any time.'] },
 ];

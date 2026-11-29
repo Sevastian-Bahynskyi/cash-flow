@@ -1,7 +1,10 @@
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { qaScenario } from '@/dev/scenario';
+import type { Model } from '@/core/data/model';
 import { Press } from '@/ui/kit/ui';
 import { ThermalNumber } from './ThermalNumber';
 import { auraFonts, bigAmount } from './type';
@@ -11,6 +14,24 @@ const CARD_IN = new Keyframe({
   0: { opacity: 0, transform: [{ translateY: 24 }, { scale: 0.94 }] },
   100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }], easing: Easing.bezier(0.23, 1, 0.32, 1) },
 }).duration(520);
+
+const CLOSED_SEEN = 'cashflow:closedCycleSeen';
+
+/** "Cycle closed" once for each new cycle: what the cycle before ended with, as the thermal number. */
+export function useClosedMoment(m: Model): [boolean, number, () => void] {
+  const [open, setOpen] = useState(false);
+  const c = m.current;
+  const prev = m.prevOf(c);
+  // what Savings calls "Saved": salary minus your spending
+  const kept = useMemo(() => { if (!prev) return 0; const b = m.budgetsOf(prev); return b.salary - b.allMine; }, [m, prev]);
+  const id = !qaScenario() && c?.real && prev?.real ? c.id : null;
+  useEffect(() => {
+    if (!id) return;
+    AsyncStorage.getItem(CLOSED_SEEN).then((seen) => { if (seen !== id) setOpen(true); }).catch(() => undefined);
+  }, [id]);
+  const close = (): void => { setOpen(false); if (id) AsyncStorage.setItem(CLOSED_SEEN, id).catch(() => undefined); };
+  return [open, kept, close];
+}
 
 type Props = { visible: boolean; keptMinor: number; onClose: () => void };
 
@@ -29,7 +50,7 @@ export function CycleClosedMoment({ visible, keptMinor, onClose }: Props) {
       <View style={styles.scrim}>
         <Animated.View entering={CARD_IN} style={[styles.card, { width: cardWidth }]} accessibilityViewIsModal>
           {visible ? <ThermalNumber text={bigAmount(Math.abs(keptMinor))} width={cardWidth} height={cardWidth * 0.52} /> : null}
-          <Text style={styles.title}>Cycle closed.{'\n'}{kept ? `You kept ${bigAmount(keptMinor)} kr.` : `You went over by ${bigAmount(-keptMinor)} kr.`}</Text>
+          <Text style={styles.title}>Cycle closed.{'\n'}{kept ? `You saved ${bigAmount(keptMinor)} kr.` : `You went over by ${bigAmount(-keptMinor)} kr.`}</Text>
           <Text style={styles.body}>A new cycle starts today.</Text>
           <View style={styles.buttonSlot}>
           <Press

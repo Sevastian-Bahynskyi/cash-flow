@@ -20,9 +20,9 @@ export function AuthEntryScreen({ mode }: AuthEntryScreenProps): ReactElement {
 
     const copy = useMemo(
         () => ({
-            title: isSignUp ? 'Create your Cash Flow account' : 'Welcome back',
-            subtitle: isSignUp ? 'One Google tap and your budgeting space is ready.' : 'Sign in and pick up your flow instantly.',
-            primaryAction: isSignUp ? 'Create account with Google' : 'Continue with Google',
+            title: isSignUp ? 'Create your Cashflow account' : 'Welcome back',
+            subtitle: 'Your salary, budgets and savings, cycle by cycle.',
+            primaryAction: 'Continue with Google',
             switchLabel: isSignUp ? 'Already have an account?' : 'Need an account?',
             switchAction: isSignUp ? 'Sign in' : 'Sign up',
             switchRoute: isSignUp ? '/sign-in' : '/sign-up',

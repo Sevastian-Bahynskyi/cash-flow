@@ -3,13 +3,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Model } from '@/core/data/model';
-import { countryName, isDomestic, pastTrips, type PastTrip, type TripRow } from '@/core/domain/trips';
+import { backHome, countryName, isDomestic, pastTrips, type PastTrip, type TripRow } from '@/core/domain/trips';
 import { addDays, daysBetween, kr, shortDate } from '@/core/fmt';
 import { C } from '@/ui/kit/theme';
-import { Btn, Disc, Empty, Header, Icon, List, Panel, Row, Screen, Sec, T } from '@/ui/kit/ui';
+import { Btn, Disc, Empty, Header, Icon, IconBtn, List, Panel, Row, Screen, Sec, T } from '@/ui/kit/ui';
 import { DayList, Gate, SheetHero, useDetail } from '@/ui/kit/money';
 import { DeleteAsk, FormErr } from '@/ui/kit/forms';
-import { BackHome, Bar, breakdownOf, dates, daysOf, FlagDisc, nameFor, openTrip, rowsOf, totalOf, TripForm, TripNow, useTrips } from './TripsKit';
+import { Bar, breakdownOf, dates, daysOf, FlagDisc, nameFor, openTrip, rowsOf, totalOf, TripForm, TripNow, useTrips } from './TripsKit';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -50,7 +50,7 @@ function Found({ m, found }: { m: Model; found: PastTrip[] }) {
   };
   return (
     <>
-      <Sec>Earlier trips found</Sec>
+      <Sec>Trips found abroad</Sec>
       <List>{shown.map((p) => {
         const key = notTripKey(p);
         return (
@@ -65,7 +65,6 @@ function Found({ m, found }: { m: Model; found: PastTrip[] }) {
           </View>
         );
       })}</List>
-      <T k="note">Purchases abroad that no trip covers yet. Add moves them to Travel.</T>
     </>
   );
 }
@@ -76,11 +75,10 @@ function Trips({ m }: { m: Model }) {
   const list = useMemo(() => m.t.trips.filter((x) => x.id !== now?.id).sort((a, b) => b.start_on.localeCompare(a.start_on)), [m.t.trips, now]);
   const found = useMemo(() => pastTrips(m.tx, m.places, m.t.trips, m.today, (t) => m.mine(t as Parameters<typeof m.mine>[0])), [m]);
   return (
-    <Screen header={<Header back title="Trips" />}>
+    <Screen header={<Header back title="Trips" right={<IconBtn name="add" label="Start a trip" onPress={() => setForm(true)} />} />}>
       <TripNow m={m} />
       {list.length ? <List>{list.map((x) => <TripLine key={x.id} m={m} trip={x} />)}</List>
-        : !now ? <Panel><Empty title="No trips yet" sub="While a trip runs, purchases on it go to Travel." /></Panel> : null}
-      <Btn kind="ghost" icon="add" label="Start a trip" onPress={() => setForm(true)} />
+        : !now ? <Panel><Empty title="No trips yet" /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="Start a trip" onPress={() => setForm(true)} /></View></Panel> : null}
       <Found m={m} found={found} />
       {form ? <TripForm m={m} onClose={() => setForm(false)} /> : null}
     </Screen>
@@ -124,11 +122,13 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
     : `${ongoing ? `Day ${days}` : plural(days, 'day', 'days')}, ${kr(avg, true)} a day`;
   // the day of the last purchase on the trip, else today
   const endOn = rows.map((r) => r.occurred_on).sort().at(-1) ?? m.today;
+  // the day of the last purchase abroad, once purchases at home follow it
+  const home = backHome(trip, m.tx, m.places, m.today);
+  const end = home ?? endOn;
   const remove = async (): Promise<void> => { const e = await trips.remove(trip.id); if (e) trips.say(e); else router.back(); };
   return (
     <Screen header={<Header back title={trip.name} sub={`${isDomestic(trip) ? 'Inside Denmark' : countryName(trip.country_iso)}, ${dates(trip.start_on, trip.end_on)}`} />}>
       <SheetHero amount={kr(total, true)} line={line} />
-      <BackHome m={m} trip={trip} />
       <Bar parts={parts} height={8} />
       <Daily m={m} rows={rows} from={trip.start_on} days={Math.min(days, Math.max(1, daysBetween(trip.start_on, m.today) + 1))} />
       {parts.length ? (
@@ -143,8 +143,8 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
       <Sec>Trip</Sec>
       <List>{[
         <Row key="e" lead={<Disc icon="edit" />} title="Edit trip" meta="Name, where, dates" onPress={() => setEdit(true)} />,
-        ongoing ? <Row key="x" disabled={trips.busy} lead={<Disc icon="check" />} title="End trip" meta={`Ends on ${shortDate(endOn)}`}
-          onPress={() => void trips.edit(trip.id, { end_on: endOn < trip.start_on ? trip.start_on : endOn }, 'Trip ended').then(trips.say)} /> : null,
+        ongoing ? <Row key="x" disabled={trips.busy} lead={<Disc icon="check" />} title="End trip" meta={`Ends on ${shortDate(end)}`}
+          onPress={() => void trips.edit(trip.id, { end_on: end < trip.start_on ? trip.start_on : end }, 'Trip ended').then(trips.say)} /> : null,
         <Row key="d" lead={<Disc icon="trash" color={C.over} />} title={<T k="strong" style={{ color: C.over }}>Delete trip…</T>} onPress={() => setAsk(true)} />,
       ]}</List>
       {ask ? <DeleteAsk what={trip.name} busy={trips.busy} onYes={() => void remove()} onNo={() => setAsk(false)} /> : null}

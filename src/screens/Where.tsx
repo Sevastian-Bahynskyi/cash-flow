@@ -6,7 +6,7 @@ import type { Model } from '@/core/data/model';
 import type { TransactionRow } from '@/core/data/types';
 import { addDays, daysBetween, kr, parseYmd, plus, shortDate, todayYmd, ymd } from '@/core/fmt';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Empty, Header, Icon, IconBtn, List, Panel, Row, Screen, Sec, Seg, T } from '@/ui/kit/ui';
+import { Empty, Header, Icon, IconBtn, List, NavRow, Panel, Row, Screen, Sec, Seg, T } from '@/ui/kit/ui';
 import { Gate } from '@/ui/kit/money';
 
 type Per = 'week' | 'cycle' | 'year';
@@ -86,22 +86,19 @@ function Where({ m }: { m: Model }) {
       const cat = m.byId.get(id);
       return { id, name: cat?.name ?? 'Uncategorized', icon: cat?.icon, color: budgetColor(cat), s, l: was.get(id) ?? 0 };
     }).sort((a, b) => b.s - a.s);
-    const spent = list.reduce((a, x) => a + x.s, 0), lastSpent = [...was.values()].reduce((a, v) => a + v, 0);
     // Money in: income that isn't a transfer, a top-up or part of a debt.
     const inn = (r: TransactionRow): boolean => r.kind === 'income' && !r.is_shared_topup && !m.linked.has(r.id) && !m.isTransfer(r.category_id);
-    // What you put in the pot: the joint account's side of your top-up (the personal side is the same money).
-    const potIn = (r: TransactionRow): boolean => r.is_shared_topup && r.kind === 'expense' && r.shared_participant !== 'gf';
-    // Your spending outside the pot: the pot already paid your share of shared purchases.
-    const own = (r: TransactionRow): number => m.portions(r).reduce((a, p) => a + (p.shared ? 0 : p.minor), 0);
-    const income = rows.filter(inn).reduce((a, r) => a + r.amount_minor, 0);
-    const moved = rows.filter(potIn).reduce((a, r) => a + r.amount_minor, 0);
+    // A refund gives spending back, as on the Cycle tab (category rows stay gross).
+    const refunds = (xs: TransactionRow[]): number => xs.filter(inn).filter((r) => r.movement === 'refund').reduce((a, r) => a + r.amount_minor, 0);
+    const spent = list.reduce((a, x) => a + x.s, 0) - refunds(rows), lastSpent = [...was.values()].reduce((a, v) => a + v, 0) - refunds(prevRows);
+    // refunds already lower Spent, so Money in leaves them out
+    const income = rows.filter(inn).filter((r) => r.movement !== 'refund').reduce((a, r) => a + r.amount_minor, 0);
     const days = Math.max(1, daysBetween(w.start, w.endEx < addDays(todayYmd(), 1) ? w.endEx : addDays(todayYmd(), 1)));
     const run: number[] = []; let acc = 0;
     const byDay = new Map<string, number>();
-    for (const r of rows) byDay.set(r.occurred_on, (byDay.get(r.occurred_on) ?? 0) + (inn(r) ? r.amount_minor : potIn(r) ? -r.amount_minor : -own(r)));
+    for (const r of rows) byDay.set(r.occurred_on, (byDay.get(r.occurred_on) ?? 0) + (inn(r) ? r.amount_minor : -m.mine(r)));
     for (let i = 0; i < days; i++) { acc += byDay.get(addDays(w.start, i)) ?? 0; run.push(acc); }
-    const sharedMine = rows.reduce((a, r) => a + m.portions(r).reduce((b, p) => b + (p.shared ? p.minor : 0), 0), 0);
-    return { list, spent, lastSpent, income, moved, run, sharedMine };
+    return { list, spent, lastSpent, income, run };
   }, [m, w]);
 
   const seg = (
@@ -114,23 +111,25 @@ function Where({ m }: { m: Model }) {
       </View>
     </View>
   );
-  const header = <Header back title="Where it went" right={<IconBtn name="map" label="Spending map" onPress={() => router.push(w ? { pathname: '/map', params: { from: w.start, until: w.endEx } } : '/map')} />} />;
-  if (!w || !data) return <Screen header={header}>{seg}<Panel><Empty title="Nothing yet" /></Panel></Screen>;
-  const { list, spent, lastSpent, income, moved, run, sharedMine } = data;
-  const leftOver = income - (spent - sharedMine) - moved;
+  // the last day shown: the period's last day, or today while it runs
+  const lastDay = w ? ymd(new Date(Math.min(parseYmd(addDays(w.endEx, -1)).getTime(), Date.now()))) : '';
+  const header = <Header back title="Where it went" sub={w ? `${shortDate(w.start)} – ${shortDate(lastDay)}` : undefined} />;
+  const mapRow = <List>{[<NavRow key="map" href={w ? `/map?from=${w.start}&until=${w.endEx}` : '/map'} icon="map" name="Spending map" sub={w ? `Where you paid in ${w.label}` : 'Where you paid'} />]}</List>;
+  if (!w || !data) return <Screen header={header}>{seg}<Panel><Empty title="Nothing yet" /></Panel>{w ? mapRow : null}</Screen>;
+  const { list, spent, lastSpent, income, run } = data;
+  const leftOver = income - spent;
   const diff = spent - lastSpent;
   const max = Math.max(1, ...list.map((x) => Math.max(x.s, x.l)));
   const word = (v: number): string => (v > 0 ? `${kr(v, true)} more` : v < 0 ? `${kr(-v, true)} less` : 'the same');
-  const top2 = list.slice(0, 2).map((x, i) => (i ? x.name.toLowerCase() : x.name));
   const W = width - 64, H = 110, mn = Math.min(0, ...run), mx = Math.max(1, ...run);
   const X = (i: number): number => (run.length < 2 ? W / 2 : 4 + ((W - 8) * i) / (run.length - 1));
   const Y = (v: number): number => 6 + (H - 12) * (1 - (v - mn) / (mx - mn || 1));
   return (
     <Screen header={header}>
       {seg}
-      {!spent ? <Panel><Empty title={`Nothing spent in ${w.label}`} sub={w.prev ? `The comparison with ${w.prevLabel} starts with the first transaction.` : ''} /></Panel> : <>
-        <Text style={{ fontFamily: F.title, fontSize: 26, lineHeight: 31, color: C.ink, marginTop: 6 }}>{top2.join(' and ')} took most of it.{w.prev && lastSpent ? ` ${kr(Math.abs(diff), true)} ${diff >= 0 ? 'more' : 'less'} than ${w.prevLabel} in all.` : ''}</Text>
-        <T k="note">{kr(spent, true)} spent{w.prev ? `, ${kr(lastSpent, true)} in ${w.prevLabel}` : ''}.</T>
+      {!spent ? <Panel><Empty title={`Nothing spent in ${w.label}`} /></Panel> : <>
+        <Text style={{ fontFamily: F.title, fontSize: 26, lineHeight: 31, color: C.ink, marginTop: 6 }}>{`${kr(spent, true)} spent`}</Text>
+        {w.prev && lastSpent ? <T k="meta">{`${kr(Math.abs(diff), true)} ${diff >= 0 ? 'more' : 'less'} than ${w.prevLabel}`}</T> : null}
         <Waffle list={list} spent={spent} />
         <Panel style={{ padding: 16, gap: 16 }}>{list.map((x) => (
           <View key={x.id} style={{ gap: 6 }}>
@@ -144,10 +143,11 @@ function Where({ m }: { m: Model }) {
             {w.prev ? <T k="meta">{!x.l ? `Nothing in ${w.prevLabel}` : x.s === x.l ? `The same as ${w.prevLabel}` : `${word(x.s - x.l)} than ${w.prevLabel}, ${kr(x.l, true)}`}</T> : null}
           </View>
         ))}</Panel>
-        <T k="note">The tick shows {w.prevLabel || 'the period before'}. Your share of shared purchases counts.</T>
       </>}
+      {mapRow}
+      {per !== 'week' ? <>
       <Sec>Money in and out</Sec>
-      <List>{([['Money in', plus(income, true), C.in], ['Spent from your own accounts', kr(spent - sharedMine, true)], ['Put in the pot', kr(moved, true)], ['Left over', leftOver > 0 ? plus(leftOver, true) : kr(leftOver, true)]] as [string, string, string?][]).map(([k, v, color]) => (
+      <List>{([['Money in', plus(income, true), C.in], ['Spent', kr(spent, true)], [per === 'cycle' ? (back === 0 ? 'Left so far' : 'Saved') : 'Left over', leftOver > 0 ? plus(leftOver, true) : kr(leftOver, true), leftOver < 0 ? C.over : undefined]] as [string, string, string?][]).map(([k, v, color]) => (
         <Row key={k} title={<T>{k}</T>} end={<T k="num" style={color ? { color } : undefined}>{v}</T>} />
       ))}</List>
       {run.length > 1 ? (
@@ -156,11 +156,12 @@ function Where({ m }: { m: Model }) {
             <Line x1={0} x2={W} y1={Y(0)} y2={Y(0)} stroke={C.line} />
             <Path d={run.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('')} fill="none" stroke={C.ink} strokeWidth={2.2} strokeLinejoin="round" />
             <SvgText x={0} y={H + 14} fontSize={10} fill={C.ink3}>{shortDate(w.start)}</SvgText>
-            <SvgText x={W} y={H + 14} fontSize={10} fill={C.ink3} textAnchor="end">{shortDate(ymd(new Date(Math.min(parseYmd(addDays(w.endEx, -1)).getTime(), Date.now()))))}</SvgText>
+            <SvgText x={W} y={H + 14} fontSize={10} fill={C.ink3} textAnchor="end">{shortDate(lastDay)}</SvgText>
           </Svg>
-          <T k="meta">Cash position through the period</T>
+          <T k="meta">Money in minus spent, day by day</T>
         </Panel>
       ) : null}
+      </> : null}
     </Screen>
   );
 }

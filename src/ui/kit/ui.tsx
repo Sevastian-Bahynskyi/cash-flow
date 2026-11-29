@@ -210,18 +210,18 @@ export function Seg<K extends string>({ value, options, onChange }: { value: K; 
   );
 }
 
-export function Btn({ label, onPress, kind = 'primary', disabled, icon, busy }: { label: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'link' | 'danger'; disabled?: boolean; icon?: string; busy?: boolean }) {
+export function Btn({ label, onPress, kind = 'primary', disabled, icon, busy, accessibilityLabel }: { label: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'link' | 'danger'; disabled?: boolean; icon?: string; busy?: boolean; accessibilityLabel?: string }) {
   const fg = kind === 'primary' ? C.bg : kind === 'danger' ? C.over : C.ink;
   return (
     <Press disabled={disabled || busy} onPress={() => { if (kind === 'link') tap(); else knock(); onPress(); }} style={[st.btn, st[kind], (disabled || busy) && { opacity: 0.45 }]} scale={kind === 'link' ? 0.94 : 0.96}
-      accessibilityRole="button" accessibilityState={{ disabled: disabled || busy, busy }}>
+      accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: disabled || busy, busy }}>
       {busy ? <ActivityIndicator color={fg} /> : <>{icon ? <Icon name={icon} size={18} color={fg} /> : null}<Text style={[st.btnText, { color: fg }]}>{label}</Text></>}
     </Press>
   );
 }
 
 export const Empty = ({ title, sub }: { title: string; sub?: string }) => (
-  <View style={st.empty}><T k="strong" style={{ textAlign: 'center' }}>{title}</T><T k="note" style={{ textAlign: 'center' }}>{sub ?? 'New transactions arrive from your bank.'}</T></View>
+  <View style={st.empty}><T k="strong" style={{ textAlign: 'center' }}>{title}</T>{sub ? <T k="note" style={{ textAlign: 'center' }}>{sub}</T> : null}</View>
 );
 
 /** A label and an input, the one field style. */

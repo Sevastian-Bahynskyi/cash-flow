@@ -39,7 +39,7 @@ export default function TabsLayout() {
         <Label>People</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="settings">
-        <Icon sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }} />
+        <Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
         <Label>Settings</Label>
       </NativeTabs.Trigger>
     </NativeTabs>
