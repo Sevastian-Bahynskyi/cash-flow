@@ -99,7 +99,7 @@ function Home({ m }: { m: Model }) {
 
         <Sec>With {PARTNER}</Sec>
         {p.totalTopupTotal || p.sharedExpenseTotal ? (
-          <Press scale={0.98} disabled={!isCurrent} onPress={() => { tap(); router.push('/shared' as never); }} accessibilityRole="button">
+          <Press scale={0.98} onPress={() => { tap(); router.push({ pathname: '/shared', params: c ? { cycle: c.id } : {} }); }} accessibilityRole="button">
             <Panel style={{ padding: 16, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}><Text style={{ fontFamily: F.num, fontSize: 40, color: C.ink }}>{kr(p.sharedBalance, true)}</Text><T k="meta">left in the pot</T></View>
               {[[`${PARTNER} put in`, p.gfTopupTotal], ['You put in', p.meTopupTotal], ['Spent together', p.sharedExpenseTotal], ['Your share of it', p.userEffectiveShare]].map(([k, v]) => (
