@@ -418,16 +418,20 @@ export function BudgetEditor({ cat, cycle, budget, spent, last, onClose, scope =
   const [notes, setNotes] = useState(budget?.notes ?? '');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  async function save(remove = false): Promise<void> {
-    const minor = remove || !amt.trim() ? 0 : parseAmount(amt);
+  const typed = amt.trim() ? parseAmount(amt) : 0;
+  const changed = !!typed && typed !== budget?.amount_minor;
+  const usual = budget?.usual_minor ?? null;
+  // once = just this cycle: the next cycle starts from the usual amount (0 = no budget then)
+  async function save(remove = false, once = false): Promise<void> {
+    const minor = remove ? 0 : typed;
     if (minor === null) { setErr('Type an amount, like 1500 or 89,50.'); return; }
     if (!store.userId) return;
     setBusy(true); setErr(null);
     try {
       if (minor === 0) { if (budget) await write(store, [table], () => supabase.from(table).delete().eq('id', budget.id)); }
-      else await write(store, [table], () => supabase.from(table).upsert({ user_id: store.userId, category_id: cat.id, salary_cycle_id: cycle.id, amount_minor: minor, notes: notes.trim() || null }, { onConflict: 'user_id,category_id,salary_cycle_id' }));
+      else await write(store, [table], () => supabase.from(table).upsert({ user_id: store.userId, category_id: cat.id, salary_cycle_id: cycle.id, amount_minor: minor, usual_minor: once ? usual ?? budget?.amount_minor ?? 0 : changed ? null : usual, notes: notes.trim() || null }, { onConflict: 'user_id,category_id,salary_cycle_id' }));
       const what = scope === 'shared' ? `${cat.name}, shared` : cat.name;
-      toast(minor ? `${what}: ${kr(minor, true)} this cycle` : `${what} keeps no budget now`);
+      toast(minor ? `${what}: ${kr(minor, true)} ${once ? 'this cycle only' : changed ? 'from now on' : 'this cycle'}` : `${what} keeps no budget now`);
       onClose();
     } catch (e) {
       outcome(false);
@@ -438,10 +442,11 @@ export function BudgetEditor({ cat, cycle, budget, spent, last, onClose, scope =
   return (
     <Sheet open onClose={onClose} title={scope === 'shared' ? `${cat.name} shared budget` : `${cat.name} budget`}>
       <T k="note">{kr(spent, true)} spent in the {cycle.name} cycle{last ? `, ${kr(last, true)} the cycle before` : ''}.</T>
-      <Field label="Budget this cycle" keyboardType="decimal-pad" autoFocus value={amt} placeholder="0" onChangeText={(v) => { setAmt(v); setErr(null); }} onSubmitEditing={() => void save()} error={err} style={{ fontFamily: F.num, fontSize: 34 }} />
+      <Field label="Budget this cycle" keyboardType="decimal-pad" autoFocus value={amt} placeholder="0" onChangeText={(v) => { setAmt(v); setErr(null); }} onSubmitEditing={() => changed ? undefined : void save()} error={err} style={{ fontFamily: F.num, fontSize: 34 }} />
       <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional" multiline hint="**bold** works" />
-      <T k="note">{scope === 'shared' ? 'Counts each joint purchase in full. ' : 'Counts your purchases and your share of joint ones. '}The next salary starts a new cycle with this limit again. Money left unspent isn’t added to it.</T>
-      <Btn label="Save" busy={busy} onPress={() => void save()} />
+      <T k="note">{scope === 'shared' ? 'Counts each joint purchase in full. ' : 'Counts your purchases and your share of joint ones. '}{changed ? 'From now on: the next salary starts a new cycle with this limit. Just this cycle: the next cycle goes back to the usual amount.' : usual != null ? `Just this cycle. ${usual ? `Next cycle goes back to ${kr(usual, true)}.` : 'Next cycle has no budget.'}` : 'The next salary starts a new cycle with this limit again.'} Money left unspent isn’t added to it.</T>
+      {changed ? <View style={{ flexDirection: 'row', gap: 10 }}><View style={{ flex: 1 }}><Btn kind="ghost" label="Just this cycle" disabled={busy} onPress={() => void save(false, true)} /></View><View style={{ flex: 1 }}><Btn label="From now on" busy={busy} onPress={() => void save()} /></View></View>
+        : <Btn label="Save" busy={busy} onPress={() => void save()} />}
       {budget ? <Btn kind="danger" label="Remove budget" disabled={busy} onPress={() => void save(true)} /> : null}
     </Sheet>
   );

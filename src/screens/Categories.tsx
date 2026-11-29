@@ -58,7 +58,7 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
     const cycle = m.current;
     if (hasBudget && cycle && b !== (oldBudget ?? 0)) {
       const existing = c ? m.t.budgets.find((x) => x.category_id === c.id && x.salary_cycle_id === cycle.id) : undefined;
-      if (b > 0) steps.push([['budgets'], () => supabase.from('budgets').upsert({ user_id: userId, category_id: id, salary_cycle_id: cycle.id, amount_minor: b }, { onConflict: 'user_id,category_id,salary_cycle_id' })]);
+      if (b > 0) steps.push([['budgets'], () => supabase.from('budgets').upsert({ user_id: userId, category_id: id, salary_cycle_id: cycle.id, amount_minor: b, usual_minor: null }, { onConflict: 'user_id,category_id,salary_cycle_id' })]);
       else if (existing) steps.push([['budgets'], () => supabase.from('budgets').delete().eq('id', existing.id)]);
     }
     if (await save('Category saved', steps)) onClose();

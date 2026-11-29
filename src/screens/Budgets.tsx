@@ -175,7 +175,7 @@ function BudgetList({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Mode
         const kids = children.get(cat.id) ?? [];
         const isOpen = kids.length > 0 && (expanded[cat.id] ?? firstWithChildren === cat.id);
         const color = budgetColor(cat);
-        const subtitle = item ? `${kr(spent, true)} of ${kr(item.amount, true)}` : `${kr(spent, true)} spent`;
+        const subtitle = item ? `${kr(spent, true)} of ${kr(item.amount, true)}${item.budget.usual_minor != null ? ', this cycle only' : ''}` : `${kr(spent, true)} spent`;
         const state = item ? budgetState(spent, item.amount, share) : 'none';
         const remaining = item ? `${kr(Math.abs(item.left), true)} ${item.left < 0 ? 'over' : 'left'}${state === 'ahead' ? ', going fast' : ''}` : 'No budget';
         return (
