@@ -67,7 +67,7 @@ function SpendingMap({ m }: { m: Model }) {
       const same = quick.find((q) => q.from === from && q.toEx === toEx);
       return same ?? { from, toEx, label: range(from, addDays(toEx, -1)), pick: 'param' };
     }
-    return quick.find((q) => q.pick === 'year') ?? quick[0]!;
+    return quick.find((q) => q.pick === 'cycle') ?? quick[0]!;
   });
   const inWin = useMemo(() => pts.filter((p) => p.on >= win.from && p.on < win.toEx), [pts, win]);
   const [cam, setCam] = useState<Cam>(() => fitRegion(inWin.length ? inWin : pts, width, height - top - bottom, LOGO));
@@ -159,14 +159,14 @@ function SpendingMap({ m }: { m: Model }) {
 
       <LinearGradient colors={[`${C.bg}F0`, `${C.bg}00`]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 24 }} pointerEvents="none" />
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
-        <Header back title={pts.length ? kr(total, true) : 'Spending map'} sub={pts.length ? (inWin.length ? where : `Nothing with a place in ${win.label}`) : undefined} />
+        <Header back title="Spending map" sub={pts.length ? (inWin.length ? `${kr(total, true)} ${where}` : `Nothing with a place in ${win.label}`) : undefined} />
       </View>
 
       {!pts.length ? (
         <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 24 }}>
           <Panel style={{ padding: 20, gap: 6 }}>
             <T k="sec">No places yet</T>
-            <T k="note">Places appear after the next bank sync. Each shop gets its city, and purchases show here as glows.</T>
+            <T k="note">Places show after the next bank sync.</T>
           </Panel>
         </View>
       ) : (
@@ -192,7 +192,6 @@ function SpendingMap({ m }: { m: Model }) {
         {open ? (
           <>
             <SheetHero amount={kr(open.minor, true)} line={`${plural(openRows.length, 'purchase', 'purchases')}, ${openRows.length > 1 ? range(openRows.at(-1)!.occurred_on, openRows[0]!.occurred_on) : shortDate(openRows[0]?.occurred_on ?? m.today)}`} />
-            <T k="note">What it cost you. Your part of shared purchases counts.</T>
             <List>{openRows.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={(x) => { setOpen(null); openTx(x); }} />)}</List>
           </>
         ) : null}

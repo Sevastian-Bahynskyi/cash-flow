@@ -44,11 +44,11 @@ function RuleSheet({ m, rule, onClose }: { m: Model; rule: MerchantRuleRow | nul
   const del = async (): Promise<void> => { if (rule && (await save('Rule deleted', [[['merchant_category_rules'], () => supabase.from('merchant_category_rules').delete().eq('id', rule.id)]]))) onClose(); };
   return (
     <Sheet open onClose={onClose} title={rule ? 'Edit rule' : 'New rule'}>
-      <Field label="Merchant name" value={d.pattern} onChangeText={(v) => { set({ pattern: v }); setE({ ...e, pattern: undefined }); }} placeholder="for example netto" autoCapitalize="none" autoCorrect={false} hint="Matched without caring about capitals" error={e.pattern} />
+      <Field label="Merchant name" value={d.pattern} onChangeText={(v) => { set({ pattern: v }); setE({ ...e, pattern: undefined }); }} placeholder="for example netto" autoCapitalize="none" autoCorrect={false} error={e.pattern} />
       <T k="meta">Type</T>
       <Seg value={d.kind} onChange={(v) => set({ kind: v, cat: null })} options={[['expense', 'Expense'], ['income', 'Income']]} />
       <Panel>
-        <Toggle on={d.block} onChange={(v) => { set({ block: v }); setE({ ...e, cat: undefined }); }} label="Don’t suggest a category" sub="No suggestion for this merchant" />
+        <Toggle on={d.block} onChange={(v) => { set({ block: v }); setE({ ...e, cat: undefined }); }} label="Don’t suggest a category" />
       </Panel>
       {!d.block ? (
         <>
@@ -74,14 +74,14 @@ function Rules({ m }: { m: Model }) {
   const s = q.trim().toLowerCase();
   const list = s ? rules.filter((r) => `${r.pattern} ${whatOf(r, m)} ${m.meta[r.category_id ?? '']?.label ?? ''} ${r.kind}`.toLowerCase().includes(s)) : rules;
   return (
-    <Screen header={<Header back title="Merchant rules" sub="A rule always wins over a suggestion" right={<IconBtn name="add" label="New rule" onPress={() => setOpen('new')} />} />}>
+    <Screen header={<Header back title="Merchant rules" right={<IconBtn name="add" label="New rule" onPress={() => setOpen('new')} />} />}>
       {rules.length > 0 ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 14 }}>
           <Icon name="search" size={18} color={C.ink3} />
           <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={C.ink3} style={{ flex: 1, minHeight: 48, color: C.ink, fontFamily: F.body, fontSize: 16 }} autoCorrect={false} autoCapitalize="none" />
         </View>
       ) : null}
-      {list.length ? <List>{list.map((r) => <Row key={r.id} onPress={() => setOpen(r)} lead={<Disc icon={iconOf(r, m)} color={r.is_blocked || r.is_shared_topup ? undefined : m.meta[r.category_id ?? '']?.color} />} title={r.pattern} meta={`${MATCH[r.match_type]}, then ${whatOf(r, m)}${r.kind === 'income' ? ', income' : ''}`} end={<Icon name="chev" size={16} color={C.ink3} />} />)}</List>
+      {list.length ? <List>{list.map((r) => <Row key={r.id} onPress={() => setOpen(r)} lead={<Disc icon={iconOf(r, m)} color={r.is_blocked || r.is_shared_topup ? undefined : m.meta[r.category_id ?? '']?.color} />} title={r.pattern} meta={`${r.match_type !== 'exact' ? `${MATCH[r.match_type]}, ` : ''}${whatOf(r, m)}${r.kind === 'income' ? ', income' : ''}`} end={<Icon name="chev" size={16} color={C.ink3} />} />)}</List>
         : s ? <Panel><Empty title="No rule matches" sub="Try part of the merchant name." /></Panel>
         : <Panel><Empty title="No rules yet" sub="Make one from any transaction, or here." /><View style={{ padding: 12 }}><Btn icon="add" label="Add rule" onPress={() => setOpen('new')} /></View></Panel>}
       {open ? <RuleSheet key={open === 'new' ? 'new' : open.id} m={m} rule={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}

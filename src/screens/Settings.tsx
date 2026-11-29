@@ -11,7 +11,7 @@ import type { Model } from '@/core/data/model';
 import { kr, shortDate, todayYmd } from '@/core/fmt';
 import { PARTNER } from '@/core/partner';
 import { C } from '@/ui/kit/theme';
-import { Btn, Field, Header, List, NavRow, Panel, Row, Screen, Sec, Seg, T, Disc, useToast } from '@/ui/kit/ui';
+import { Btn, Field, Header, Icon, List, NavRow, Panel, Row, Screen, Sec, Seg, Sheet, T, Disc, useToast } from '@/ui/kit/ui';
 import { Gate } from '@/ui/kit/money';
 import { FormErr, useSaver } from '@/ui/kit/forms';
 
@@ -109,23 +109,29 @@ function SettingsBody({ m }: { m: Model }) {
   const [out, setOut] = useState(false);
   // signing out wipes the saved data on this phone, so it takes a second tap
   const [sure, setSure] = useState(false);
+  const [exporting, setExporting] = useState(false);
   return (
     <Screen header={<Header title="Settings" />}>
       <Me />
+      <Sec>Bank</Sec>
       <List>{[
         <NavRow key="b" href="/bank" icon="bank" name="Accounts & sync" sub="Banks, balances, savings goals" />,
         <NavRow key="cards" href="/cards" icon="card" name="Cards" sub="Whose card is whose" />,
+      ]}</List>
+      <Sec>Sorting</Sec>
+      <List>{[
         <NavRow key="c" href="/categories" icon="tag" name="Categories" />,
         <NavRow key="r" href="/rules" icon="rule" name="Merchant rules" />,
-        <NavRow key="t" href="/trips" icon="plane" name="Trips" sub="Spending abroad, trip by trip" />,
-        <NavRow key="g" href="/guide" icon="help" name="How Cashflow works" sub="A short guide to every part" />,
       ]}</List>
-      <Sec>Export</Sec>
-      <Export m={m} />
+      <List>{[
+        <NavRow key="g" href="/guide" icon="help" name="How Cashflow works" />,
+        <Row key="e" lead={<Disc icon="export" />} title="Export" meta="CSV or PDF" end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => setExporting(true)} />,
+      ]}</List>
       <List>{[
         <Row key="o" disabled={out} lead={<Disc icon="signout" color={C.over} />} title={<T k="strong" style={{ color: C.over }}>{out ? 'Signing out…' : sure ? 'Tap again to sign out' : 'Sign out'}</T>}
-          onPress={() => { if (!sure) { setSure(true); return; } setOut(true); (async () => { try { if (userId) await AsyncStorage.removeItem(`cashflow:data:${userId}`); await signOut(); } catch { setOut(false); toast('Not signed out. Check the connection and try again.', undefined, 'error'); } })().catch(() => undefined); }} />,
+          onPress={() => { if (!sure) { setSure(true); setTimeout(() => setSure(false), 4000); return; } setOut(true); (async () => { try { if (userId) await AsyncStorage.removeItem(`cashflow:data:${userId}`); await signOut(); } catch { setOut(false); toast('Not signed out. Check the connection and try again.', undefined, 'error'); } })().catch(() => undefined); }} />,
       ]}</List>
+      {exporting ? <Sheet open title="Export" onClose={() => setExporting(false)}><Export m={m} /></Sheet> : null}
     </Screen>
   );
 }

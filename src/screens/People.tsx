@@ -39,37 +39,37 @@ function People({ m }: { m: Model }) {
   const editing = edit ? balances.find((b) => b.person_id === edit) : undefined;
 
   return (
-    <Screen onRefresh={store.sync} header={<Header title="People" sub={`Debts, and the pot with ${PARTNER}`} />}>
+    <Screen onRefresh={store.sync} header={<Header title="People" />}>
       <Press scale={0.98} onPress={() => { tap(); router.push('/shared' as never); }} accessibilityRole="button" accessibilityLabel={`The pot with ${PARTNER}`}>
         <Panel style={{ padding: 16, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ width: 40, height: 40 }}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}><Icon name="shared" /></View><View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View></View>
-            <View style={{ flex: 1 }}><T k="strong">With {PARTNER}</T><T k="meta">left in the pot this cycle</T></View>
+            <View style={{ flex: 1 }}><T k="strong">With {PARTNER}</T><T k="meta">left in the pot</T></View>
             <Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink }}>{kr(p.sharedBalance, true)}</Text>
           </View>
-          {[[`${PARTNER} put in`, kr(p.gfTopupTotal, true)], ['You put in', kr(p.meTopupTotal, true)], ['Spent together', kr(p.sharedExpenseTotal, true)], ['Your share of it', kr(p.userEffectiveShare, true)]].map(([k, v]) => (
-            <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T k="meta" style={{ fontSize: 14 }}>{k}</T><T k="num" style={{ fontSize: 14 }}>{v}</T></View>
-          ))}
         </Panel>
       </Press>
 
       <DebtSuggestions m={m} />
 
       <Sec right={<Btn kind="link" label="New debt" onPress={() => setNewDebt(null)} />}>Debts</Sec>
-      {m.debts.length ? <DebtList m={m} onOpen={setDebt} /> : <Panel><Empty title="No debts" sub="When you lend or borrow money, add a debt and tick the transfers that belong to it." /></Panel>}
+      {m.debts.length ? <DebtList m={m} onOpen={setDebt} /> : <Panel><Empty title="No debts" sub="Money you lent or borrowed." /></Panel>}
 
       <Sec right={<Btn kind="link" label="Add person" onPress={() => setPerson('new')} />}>People</Sec>
       {list.length ? <List>{list.map((b) => (
-        <Row key={b.person_id} onPress={() => setEdit(b.person_id)} lead={<Initial name={b.name} />} title={b.name} meta={b.lastOn ? `Last transfer ${shortDate(b.lastOn)}` : 'No transfers yet'} />
-      ))}</List> : <Panel><Empty title="Nobody yet" sub="Add the people you send money to. Their transfers count as money moved, not spending." /></Panel>}
-      <T k="note">Tap a person to see their transfers or start a debt.</T>
+        <Row key={b.person_id} onPress={() => setEdit(b.person_id)} lead={<Initial name={b.name} />} title={b.name} meta={b.lastOn ? `Last transfer ${shortDate(b.lastOn)}` : 'No transfers yet'} end={<Icon name="chev" size={15} color={C.ink3} />} />
+      ))}</List> : <Panel><Empty title="Nobody yet" sub="People you send money to. Their transfers count as moved money." /></Panel>}
 
       {editing ? (
         <Sheet open onClose={() => setEdit(null)} title={editing.name}>
           <DebtList m={m} personId={editing.person_id} onOpen={(d) => { setEdit(null); setDebt(d); }} />
           <Btn kind="ghost" icon="add" label={`New debt with ${editing.name}`} onPress={() => { const id = editing.person_id; setEdit(null); setNewDebt(id); }} />
-          <Sec>Latest</Sec>
-          <List>{recent(editing.person_id).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={(x) => { setEdit(null); open(x); }} />)}</List>
+          {recent(editing.person_id).length ? (
+            <>
+              <Sec>Latest</Sec>
+              <List>{recent(editing.person_id).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={(x) => { setEdit(null); open(x); }} />)}</List>
+            </>
+          ) : null}
           <Btn kind="link" label="Change name or delete" onPress={() => { const row = m.t.transfer_people.find((x) => x.id === editing.person_id); setEdit(null); if (row) setPerson(row); }} />
         </Sheet>
       ) : null}

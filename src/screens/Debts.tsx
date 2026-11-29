@@ -17,7 +17,7 @@ import { DeleteAsk, FormErr, useSaver } from '@/ui/kit/forms';
 // Debts with people: a loan (you owe) or a receivable (they owe you), with bank transfers as its payments.
 // Linked transfers stop counting as spending or income; the running numbers live on the debt row.
 
-const AMOUNT_ERR = 'Enter an amount, like 400 or 400,50.';
+const AMOUNT_ERR = 'Type an amount, like 1500 or 89,50.';
 const WORD: Record<string, string> = { borrowed: 'Borrowed', lent: 'Lent', repaid: 'Paid back' };
 
 export const debtTitle = (d: Pick<Debt, 'kind' | 'name'>): string => (d.kind === 'loan' ? `You owe ${d.name}` : `${d.name} owes you`);
@@ -143,8 +143,8 @@ export function DebtForm({ m, personId, from, onClose }: { m: Model; personId?: 
         </View>
       ) : null}
       {!who ? <Field label={choices.length ? 'Or someone else' : 'Who'} value={name} onChangeText={(v) => { setName(v); setE({ ...e, name: undefined }); }} placeholder="Their name" error={e.name} /> : null}
-      <Field label={kind === 'owed' ? 'Lent outside the bank' : 'Borrowed outside the bank'} keyboardType="decimal-pad" value={total} onChangeText={(v) => { setTotal(v); setE({ ...e, total: undefined }); }}
-        placeholder="0" error={e.total} hint="Optional: cash, or money from before the bank sync. Transfers below add up by themselves." />
+      <Field label={kind === 'owed' ? 'Lent in cash or earlier' : 'Borrowed in cash or earlier'} keyboardType="decimal-pad" value={total} onChangeText={(v) => { setTotal(v); setE({ ...e, total: undefined }); }}
+        placeholder="0" error={e.total} hint="Optional" />
       {who ? (
         <>
           <Sec>Transfers with {name || 'them'}</Sec>
@@ -201,7 +201,7 @@ export function DebtSheet({ m, debt, onClose }: { m: Model; debt: Debt; onClose:
             <View style={{ flex: 1 }}><Btn label="Save" disabled={!parseAmount(cashAmt)} busy={busy} onPress={() => void record(live, cash, parseAmount(cashAmt) ?? 0).then((ok) => { if (ok) { setCash(null); setCashAmt(''); } })} /></View>
           </View>
         </Panel>
-      ) : <Btn kind="link" label="Cash or other money outside the bank…" onPress={() => setCash('repaid')} />}
+      ) : <Btn kind="link" label="Add cash payment" onPress={() => setCash('repaid')} />}
       <Sec>History</Sec>
       {events.length ? <List>{events.map((e) => {
         const t = e.transaction_id ? txById.get(e.transaction_id) : undefined;
@@ -214,7 +214,7 @@ export function DebtSheet({ m, debt, onClose }: { m: Model; debt: Debt; onClose:
       })}</List> : <Panel><Empty title="No payments yet" /></Panel>}
       <T k="note">Transfers in a debt don’t count as spending or income.</T>
       <FormErr err={err} />
-      {ask ? <DeleteAsk what="this debt" busy={busy} onYes={() => void del()} onNo={() => setAsk(false)} /> : <Btn kind="danger" label="Delete debt…" onPress={() => setAsk(true)} />}
+      {ask ? <DeleteAsk what={`the debt with ${live.name}`} busy={busy} onYes={() => void del()} onNo={() => setAsk(false)} /> : <Btn kind="danger" label="Delete debt…" onPress={() => setAsk(true)} />}
     </Sheet>
   );
 }

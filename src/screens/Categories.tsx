@@ -5,10 +5,10 @@ import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
 import type { CategoryRow, TransferPersonRow } from '@/core/data/types';
 import { normalizeTransferPersonName } from '@/core/domain/rows';
-import { kr, minorToInput, parseAmount } from '@/core/fmt';
+import { kr, parseAmount } from '@/core/fmt';
 import { C } from '@/ui/kit/theme';
 import { Btn, Disc, Empty, Field, Header, Icon, IconBtn, List, Panel, Row, Screen, Sec, Seg, Sheet, T } from '@/ui/kit/ui';
-import { Gate } from '@/ui/kit/money';
+import { BudgetEditor, Gate } from '@/ui/kit/money';
 import { DeleteAsk, FormErr, IconPick, useSaver } from '@/ui/kit/forms';
 
 // The category colour column stays filled for older clients; the app draws no category colours.
@@ -27,9 +27,10 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
   const [name, setName] = useState(c?.name ?? '');
   const [icon, setIcon] = useState(c?.icon ?? parent?.icon ?? 'other');
   const oldBudget = c ? budgetOf(c.id) : undefined;
-  const [budget, setBudget] = useState(oldBudget ? minorToInput(oldBudget) : '');
+  const [budget, setBudget] = useState('');
   const [e, setE] = useState<{ name?: string; budget?: string }>({});
   const [ask, setAsk] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   // A new top-level income category lives under the system Income parent (income is decided by the parent).
   const newParentId = parent?.id ?? (kind === 'income' ? incomeParent : null);
   const level: 1 | 2 = c ? c.level : newParentId ? 2 : 1;
@@ -37,13 +38,15 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
   const readOnly = Boolean(c?.is_system && c.level === 1);
   const override = Boolean(c?.is_system && c.level === 2);
   const hasBudget = level === 1 && !isIncome && Boolean(m.current?.real);
+  // An existing category changes its budget in the budget editor; a new one can get one here.
+  const budgetHere = hasBudget && !c;
   const kids = c && c.level === 1 ? m.cats.filter((x) => x.parent_id === c.id) : [];
   const go = async (): Promise<void> => {
     const n = name.trim();
     const b = budget.trim() ? parseAmount(budget) : 0;
     const next: typeof e = {};
     if (!n) next.name = 'Give it a name.';
-    if (hasBudget && b === null) next.budget = AMOUNT_ERR;
+    if (budgetHere && b === null) next.budget = AMOUNT_ERR;
     setE(next);
     if (Object.keys(next).length || b === null) return;
     let id = c?.id ?? null;
@@ -56,11 +59,7 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
       return r;
     }]);
     const cycle = m.current;
-    if (hasBudget && cycle && b !== (oldBudget ?? 0)) {
-      const existing = c ? m.t.budgets.find((x) => x.category_id === c.id && x.salary_cycle_id === cycle.id) : undefined;
-      if (b > 0) steps.push([['budgets'], () => supabase.from('budgets').upsert({ user_id: userId, category_id: id, salary_cycle_id: cycle.id, amount_minor: b, usual_minor: null }, { onConflict: 'user_id,category_id,salary_cycle_id' })]);
-      else if (existing) steps.push([['budgets'], () => supabase.from('budgets').delete().eq('id', existing.id)]);
-    }
+    if (budgetHere && cycle && b > 0) steps.push([['budgets'], () => supabase.from('budgets').upsert({ user_id: userId, category_id: id, salary_cycle_id: cycle.id, amount_minor: b, usual_minor: null }, { onConflict: 'user_id,category_id,salary_cycle_id' })]);
     if (await save('Category saved', steps)) onClose();
   };
   const del = async (): Promise<void> => {
@@ -69,7 +68,7 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
   const kidsList = c && c.level === 1 ? (
     <View style={{ gap: 6 }}>
       <T k="meta">Subcategories</T>
-      {kids.length ? <List>{kids.map((k) => <Row key={k.id} lead={<Disc icon={k.icon} color={k.color} />} title={k.name} end={<Icon name="chev" size={16} color={C.ink3} />} onPress={() => onOpen({ id: k.id })} />)}</List> : <Panel><Empty title="No subcategories" sub="" /></Panel>}
+      {kids.length ? <List>{kids.map((k) => <Row key={k.id} lead={<Disc icon={k.icon} color={k.color} />} title={k.name} end={<Icon name="chev" size={16} color={C.ink3} />} onPress={() => onOpen({ id: k.id })} />)}</List> : <Panel><Empty title="No subcategories" /></Panel>}
       <Btn kind="link" icon="add" label="Add subcategory" onPress={() => onOpen({ id: null, parentId: c.id })} />
     </View>
   ) : null;
@@ -86,9 +85,11 @@ function CategorySheet({ m, edit, budgetOf, onOpen, onClose }: { m: Model; edit:
       <IconPick value={icon} onPick={setIcon} />
       {override ? <T k="note">A system category. Your name and icon show only for you.</T> : null}
       {parent || (!c && newParentId) ? <T k="note">Part of {(parent ?? m.byId.get(newParentId ?? ''))?.name}.</T> : null}
-      {hasBudget ? <Field label={`Budget for the ${m.current?.name} cycle`} keyboardType="decimal-pad" value={budget} onChangeText={(v) => { setBudget(v); setE({ ...e, budget: undefined }); }} error={e.budget} hint="Empty means no budget" /> : null}
+      {hasBudget && c && m.current ? <Btn kind="ghost" icon="edit" label={oldBudget ? 'Change budget' : 'Set budget'} onPress={() => setBudgetOpen(true)} /> : null}
+      {budgetHere ? <Field label={`Budget for the ${m.current?.name} cycle`} keyboardType="decimal-pad" value={budget} onChangeText={(v) => { setBudget(v); setE({ ...e, budget: undefined }); }} error={e.budget} hint="Empty means no budget" /> : null}
       {level === 1 && !isIncome && !m.current?.real ? <T k="note">Add a salary to set budgets.</T> : null}
       {kidsList}
+      {budgetOpen && c && m.current ? <BudgetEditor cat={c} cycle={m.current} budget={m.t.budgets.find((x) => x.category_id === c.id && x.salary_cycle_id === m.current?.id)} spent={m.budgetsOf(m.current).spent.get(c.id) ?? 0} last={m.budgetsOf(m.prevOf(m.current)).spent.get(c.id) ?? 0} onClose={() => setBudgetOpen(false)} /> : null}
       {ask && c ? <DeleteAsk what="this category" busy={busy} onYes={() => void del()} onNo={() => setAsk(false)} /> : null}
       <FormErr err={err} />
       <Btn label="Save" busy={busy} onPress={() => void go()} />
@@ -133,7 +134,7 @@ function Categories({ m }: { m: Model }) {
     const b = c.level === 1 ? budgetOf(c.id) : undefined;
     return (
       <Row key={c.id} onPress={() => setEdit({ id: c.id })} lead={<View style={{ marginLeft: sub ? 24 : 0 }}><Disc icon={c.icon} color={c.color} /></View>} title={c.name}
-        meta={b ? `Budget ${kr(b, true)}` : c.is_system ? 'System' : undefined} end={<Icon name="chev" size={16} color={C.ink3} />} />
+        meta={b ? `Budget ${kr(b, true)}` : undefined} end={<Icon name="chev" size={16} color={C.ink3} />} />
     );
   };
   const tree = (list: CategoryRow[]) => list.flatMap((p) => [row(p, false), ...childrenOf(p.id).map((c) => row(c, true))]);
@@ -141,10 +142,9 @@ function Categories({ m }: { m: Model }) {
   return (
     <Screen header={<Header back title="Categories" right={<IconBtn name="add" label="New category" onPress={() => setEdit({ id: null, parentId: null })} />} />}>
       <Sec>Expenses</Sec>
-      {exp.length ? <List>{tree(exp)}</List> : <Panel><Empty title="No expense categories yet." sub="" /></Panel>}
-      <Btn kind="ghost" icon="add" label="New category" onPress={() => setEdit({ id: null, parentId: null })} />
+      {exp.length ? <List>{tree(exp)}</List> : <Panel><Empty title="No expense categories yet" /></Panel>}
       <Sec>Income</Sec>
-      {inc.length ? <List>{tree(inc)}</List> : <Panel><Empty title="No income categories." sub="" /></Panel>}
+      {inc.length ? <List>{tree(inc)}</List> : <Panel><Empty title="No income categories" /></Panel>}
       {edit ? <CategorySheet key={edit.id ?? `new-${edit.parentId}`} m={m} edit={edit} budgetOf={budgetOf} onOpen={setEdit} onClose={() => setEdit(null)} /> : null}
     </Screen>
   );

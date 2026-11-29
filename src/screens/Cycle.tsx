@@ -1,9 +1,7 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
-import { Image, Text, View, useWindowDimensions } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { qaScenario } from '@/dev/scenario';
 import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
 import { pot } from '@/core/data/pot';
@@ -11,52 +9,19 @@ import { budgetState, goneShare } from '@/core/domain/budget-state';
 import { kr } from '@/core/fmt';
 import { PARTNER } from '@/core/partner';
 import { AuraPager } from '@/ui/aura/AuraPager';
-import { CycleClosedMoment } from '@/ui/aura/CycleClosedMoment';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Btn, Disc, Empty, Header, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, StatePill, T, tap } from '@/ui/kit/ui';
+import { Btn, Disc, Empty, Header, Icon, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, StatePill, T, tap } from '@/ui/kit/ui';
 import { Gate, SyncLine, TxRow, useDetail } from '@/ui/kit/money';
-import { auraPages } from './auraPages';
+import { auraPages, saveLine, toSave } from './auraPages';
 
 const TAB_BAR = 88;
 const PEEK = 72;
-const CLOSED_SEEN = 'cashflow:closedCycleSeen';
-
-function Avatar() {
-  const { tables } = useStore();
-  const router = useRouter();
-  const p = tables?.profile;
-  const initial = (p?.display_name ?? 'You').trim()[0]?.toUpperCase() ?? 'Y';
-  return (
-    <Press scale={0.9} onPress={() => { tap(); router.push('/settings' as never); }} accessibilityRole="button" accessibilityLabel="Settings" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-      {p?.avatar_url ? <Image source={{ uri: p.avatar_url }} style={{ width: 36, height: 36, borderRadius: 18 }} /> : (
-        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontFamily: F.strong, color: '#FFFFFF' }}>{initial}</Text></View>
-      )}
-    </Press>
-  );
-}
-
-/** "Cycle closed" once for each new cycle: what the cycle before ended with, as the thermal number. */
-function useClosedMoment(m: Model): [boolean, number, () => void] {
-  const [open, setOpen] = useState(false);
-  const c = m.current;
-  const prev = m.prevOf(c);
-  // what the plan calls "Saved this cycle": salary minus your spending
-  const kept = useMemo(() => { if (!prev) return 0; const b = m.budgetsOf(prev); return b.salary - b.allMine; }, [m, prev]);
-  const id = !qaScenario() && c?.real && prev?.real ? c.id : null;
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(CLOSED_SEEN).then((seen) => { if (seen !== id) setOpen(true); }).catch(() => undefined);
-  }, [id]);
-  const close = (): void => { setOpen(false); if (id) AsyncStorage.setItem(CLOSED_SEEN, id).catch(() => undefined); };
-  return [open, kept, close];
-}
 
 function Home({ m }: { m: Model }) {
   const open = useDetail();
   const router = useRouter();
   const store = useStore();
   const { height } = useWindowDimensions();
-  const [moment, kept, closeMoment] = useClosedMoment(m);
   const { pages, currentIndex } = useMemo(() => auraPages(m), [m]);
   const pagerKey = pages.map((page) => page.key).join(':');
   const [cycleSelection, setCycleSelection] = useState<{ pagerKey: string; selectedId: string }>();
@@ -69,20 +34,24 @@ function Home({ m }: { m: Model }) {
   const needs = b.list.filter((x) => x.left < 0 || budgetState(x.spent, x.amount, share) === 'ahead');
   const p = pot(m, b.rows);
   const latest = [...(isCurrent ? m.tx : b.rows)].reverse().slice(0, 5);
-  const header = <Header overAura title={m.current ? 'Cycle' : 'Cashflow'} right={<Avatar />} />;
+  const header = <Header overAura title={m.current ? 'Cycle' : 'Cashflow'} />;
 
   return (
     <Screen onRefresh={store.sync} pad={false} header={pages.length ? <AuraPager key={pagerKey} pages={pages} height={height - TAB_BAR - PEEK} header={header}
       navigation={{ currentIndex, onChange: (page) => setCycleSelection({ pagerKey, selectedId: page.key }) }} /> : header}>
-      <CycleClosedMoment visible={moment} keptMinor={kept} onClose={closeMoment} />
       <View style={{ paddingHorizontal: 16, gap: 12, paddingTop: 16 }}>
         <SyncLine />
         {!m.hasSalary && !m.tx.length ? (
-          <Panel style={{ padding: 18, gap: 6 }}><T k="sec">Your first cycle starts on payday</T><T k="note">Cashflow counts from one salary to the next. The cycle starts when your salary arrives from the bank.</T></Panel>
+          <Panel><Empty title="No salary yet" sub="Your first cycle starts when it arrives." /></Panel>
         ) : null}
         <List>{[
+          c?.real && b.salary ? <NavRow key="s" href={`/budgets-plan?cycle=${c.id}`} icon="sack" name="Savings" sub={saveLine(toSave(m, c, b))} /> : null,
+          <Row key="b" lead={<Disc icon="budgets" />} title={b.list.length ? 'Budgets' : 'Set your budgets'}
+            meta={b.list.length ? `${b.list.length} categories, ${kr(Math.abs(b.left), true)} ${b.left < 0 ? 'over' : 'left'}` : 'Set a budget per category'}
+            end={<Icon name="chev" size={16} color={C.ink3} strong />}
+            onPress={() => router.push({ pathname: '/budgets', params: c ? { cycle: c.id } : {} })} />,
           m.tx.length ? <NavRow key="w" href={c ? `/where?cycle=${c.id}` : '/where'} icon="where" name="Where it went" sub={`${kr(b.allMine, true)} spent${prev.allMine ? `, ${kr(Math.abs(b.allMine - prev.allMine), true)} ${b.allMine >= prev.allMine ? 'more' : 'less'} than ${m.prevOf(c)?.name}` : ''}`} /> : null,
-          <NavRow key="b" href={c ? `/budgets?cycle=${c.id}` : '/budgets'} icon="budgets" name={b.list.length ? 'Budgets' : 'Set your budgets'} sub={b.list.length ? `${b.list.length} categories, ${kr(Math.abs(b.left), true)} ${b.left < 0 ? 'over' : 'left'}` : 'Then this page shows what is left to spend'} />,
+          <NavRow key="t" href="/trips" icon="plane" name="Trips" sub={m.tripOf({ occurred_on: m.today })?.name ?? 'Spending abroad'} />,
         ].filter(Boolean) as React.JSX.Element[]}</List>
 
         {needs.length ? (
@@ -102,15 +71,15 @@ function Home({ m }: { m: Model }) {
           <Press scale={0.98} onPress={() => { tap(); router.push({ pathname: '/shared', params: c ? { cycle: c.id } : {} }); }} accessibilityRole="button">
             <Panel style={{ padding: 16, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}><Text style={{ fontFamily: F.num, fontSize: 40, color: C.ink }}>{kr(p.sharedBalance, true)}</Text><T k="meta">left in the pot</T></View>
-              {[[`${PARTNER} put in`, p.gfTopupTotal], ['You put in', p.meTopupTotal], ['Spent together', p.sharedExpenseTotal], ['Your share of it', p.userEffectiveShare]].map(([k, v]) => (
+              {[['You put in', p.meTopupTotal], [`${PARTNER} put in`, p.gfTopupTotal], ['Shared spending', p.sharedExpenseTotal], ['Your share', p.userEffectiveShare]].map(([k, v]) => (
                 <View key={k as string} style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T k="meta" style={{ fontSize: 14 }}>{k}</T><T k="num" style={{ fontSize: 14 }}>{kr(v as number, true)}</T></View>
               ))}
             </Panel>
           </Press>
-        ) : <Panel><Empty title="Nothing in the pot this cycle" sub={`Top-ups and shared spending with ${PARTNER} show here.`} /></Panel>}
+        ) : <Panel><Empty title="Nothing in the pot this cycle" /></Panel>}
 
         <Sec right={isCurrent ? <Btn kind="link" label="All" onPress={() => router.push('/activity' as never)} /> : undefined}>Latest</Sec>
-        {latest.length ? <List>{latest.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="No transactions yet" /></Panel>}
+        {latest.length ? <List>{latest.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="No transactions yet" sub="They arrive from your bank." /></Panel>}
       </View>
     </Screen>
   );

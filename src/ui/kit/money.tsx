@@ -13,6 +13,7 @@ import { SharedRing } from '@/ui/aura/SharedRing';
 import type { CategoryOption } from '@/core/domain/categories-types';
 import { C, F, tint } from './theme';
 import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
+import { DeleteAsk } from './forms';
 import { countryName, flag } from '@/core/domain/trips';
 import { DebtSheet, LinkToDebt, debtTitle } from '@/screens/Debts';
 
@@ -69,6 +70,7 @@ export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: Transac
       icon = category?.icon ?? 'other';
     }
   }
+  if (t.needs_review) small = small ?? 'To check';
   const ring = w === 'shared' && !m.isTransfer(t.category_id) && !t.counterparty_person_id ? <View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View> : null;
   const logo = w === 'moved' || w === 'annain' || w === 'own' || t.counterparty_person_id ? null : m.logoOf(t.name);
   return (
@@ -175,7 +177,7 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   return <Sheet open onClose={onClose} title={t.is_shared_topup || t.movement === 'moved' ? 'Moved' : t.kind === 'income' ? 'Money in' : 'Expense'}><DetailBody t={t} m={m} onDone={onClose} /></Sheet>;
 }
 
-const SOURCE: Record<string, string> = { transfer: 'Money moved', salary: 'Salary', person: 'A person', rule: 'Rule', memory: 'Seen before', mcc: 'Bank merchant code', ai: 'AI guess', you: 'You', manual: 'Logged by hand' };
+const SOURCE: Record<string, string> = { transfer: 'Money moved', salary: 'Salary', person: 'Person', rule: 'Rule', memory: 'Seen before', mcc: 'Shop type from the bank', ai: 'Suggested', you: 'You', manual: 'Logged by hand' };
 type BankText = { creditor_name: string | null; debtor_name: string | null; remittance: string | null; mcc: string | null; bank_code: string | null; booking_date: string | null; status: string };
 
 function BankTextRows({ id }: { id: string }) {
@@ -228,45 +230,31 @@ export function CategoryTree({ m, options, selected, disabled, onPick }: { m: Mo
 function CategoryPick({ t, m, onClose }: { t: TransactionRow; m: Model; onClose: () => void }) {
   const store = useStore();
   const toast = useToast();
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const [mode, setMode] = useState<'once' | 'always'>('once');
   const [busy, setBusy] = useState(false);
   const key = t.merchant_key ?? normalizeMerchantLookupKey(t.name);
   const income = t.kind === 'income';
   const same = m.tx.filter((x) => x.id !== t.id && x.needs_review && x.merchant_key && x.merchant_key === t.merchant_key);
+  // A pick on a trip, or a Travel category, is about this trip; never make it a rule for home.
+  const onTrip = Boolean((t as { trip_id?: string }).trip_id);
   // is_salary stays as the sync set it: flipping it on an existing row would start a cycle without its budgets.
   const choose = async (o: { id: string; name: string }): Promise<void> => {
     setBusy(true);
     try {
       await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: o.id, needs_review: false, reason_source: 'you', reason: `You chose ${o.name}`, confidence: 1 }).eq('id', t.id));
-      setPicked(o);
+      const userId = store.userId;
+      const rule = mode === 'always' && !onTrip && m.parentOf(o.id)?.name.toLowerCase() !== 'travel' && userId;
+      if (rule) {
+        await write(store, ['merchant_category_rules'], () => supabase.from('merchant_category_rules').upsert({ user_id: userId, match_target: 'normalized_merchant', match_type: 'exact', pattern: key, kind: t.kind, canonical_merchant: t.name, category_id: o.id, is_shared_topup: false, is_blocked: false, priority: 300, source: 'manual' }, { onConflict: 'user_id,kind,match_target,match_type,pattern' }));
+        if (same.length) await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: o.id, needs_review: false, reason_source: 'rule', reason: `Your rule: ${t.name}`, confidence: 1 }).in('id', same.map((x) => x.id)));
+      }
+      toast(rule ? `${t.name} always goes to ${o.name}` : `${t.name} is now in ${o.name}`); onClose();
     } catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
   };
-  const always = async (): Promise<void> => {
-    if (!picked || !store.userId) return;
-    setBusy(true);
-    try {
-      await write(store, ['merchant_category_rules'], () => supabase.from('merchant_category_rules').upsert({ user_id: store.userId, match_target: 'normalized_merchant', match_type: 'exact', pattern: key, kind: t.kind, canonical_merchant: t.name, category_id: picked.id, is_shared_topup: false, is_blocked: false, priority: 300, source: 'manual' }, { onConflict: 'user_id,kind,match_target,match_type,pattern' }));
-      if (same.length) await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: picked.id, needs_review: false, reason_source: 'rule', reason: `Your rule: ${t.name}`, confidence: 1 }).in('id', same.map((x) => x.id)));
-      toast(`${t.name} always goes to ${picked.name}`); onClose();
-    } catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
-  };
-  // A pick on a trip, or a Travel category, is about this trip; never make it a rule for home.
-  const tripPick = Boolean((t as { trip_id?: string }).trip_id) || (picked ? m.parentOf(picked.id)?.name.toLowerCase() === 'travel' : false);
-  if (picked && tripPick) return (
-    <Sheet open onClose={onClose} title="Saved">
-      <SheetHero amount="Saved" line={`${t.name} is now in ${picked.name}.`} />
-      <Btn label="Done" onPress={onClose} />
-    </Sheet>
-  );
-  if (picked) return (
-    <Sheet open onClose={onClose} title="Saved">
-      <SheetHero amount="Saved" line={`${t.name} is now in ${picked.name}.`} />
-      <T k="note" style={{ textAlign: 'center' }}>Always put {t.name} in {picked.name}?{same.length ? ` ${same.length} more waiting in the Inbox follow too.` : ''}</T>
-      <View style={{ flexDirection: 'row', gap: 10 }}><View style={{ flex: 1 }}><Btn kind="ghost" label="Just this one" onPress={onClose} /></View><View style={{ flex: 1 }}><Btn label="Always" busy={busy} onPress={() => void always()} /></View></View>
-    </Sheet>
-  );
   return (
     <Sheet open onClose={onClose} title={`Category for ${t.name}`}>
+      {onTrip ? null : <Seg value={mode} onChange={setMode} options={[['once', 'Just this one'], ['always', 'Always']]} />}
+      {mode === 'always' ? <T k="note" style={{ paddingHorizontal: 4 }}>{t.name} goes here every time{same.length ? `, and ${same.length} more in the Inbox` : ''}.</T> : null}
       <CategoryTree m={m} disabled={busy} selected={t.category_id} onPick={(o) => void choose({ id: o.id, name: o.name })}
         options={m.options.filter((o) => (income ? o.parentName.toLowerCase() === 'income' && o.parentId !== o.id : o.parentName.toLowerCase() !== 'income'))} />
     </Sheet>
@@ -314,7 +302,7 @@ function PartsSheet({ t, m, onClose }: { t: TransactionRow; m: Model; onClose: (
         <Row key="rest" lead={<Disc icon={m.meta[t.category_id ?? '']?.icon ?? 'tag'} color={m.meta[t.category_id ?? '']?.color} />} title={name(t.category_id)} meta={`The rest, ${whoseOf(t.shared).toLowerCase()}`} end={<T k="num">{kr(t.amount_minor - parts.reduce((a, x) => a + x.amount_minor, 0))}</T>} />,
       ]}</List>
       <Sec>{editing ? 'Change this part' : 'Add a part'}</Sec>
-      <Field label="Amount" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} placeholder="300" error={amount && v === null ? 'Type an amount, like 300 or 89,50.' : amount && bad ? `Only ${kr(left)} left.` : null} />
+      <Field label="Amount" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} placeholder="300" error={amount && v === null ? 'Type an amount, like 1500 or 89,50.' : amount && bad ? `Only ${kr(left)} left.` : null} />
       {cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[cat]?.icon ?? 'tag'} color={m.meta[cat]?.color} />} title={name(cat)} meta="Tap to change" onPress={() => setCat(null)} />]}</List>
         : <CategoryTree m={m} selected={cat} onPick={(o) => setCat(o.id)} options={m.options.filter((o) => o.parentName.toLowerCase() !== 'income')} />}
       <Seg value={whose} onChange={setWhose} options={[['mine', 'Yours'], ['shared', `Shared with ${PARTNER}`]]} />
@@ -333,10 +321,11 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
   const [raw, setRaw] = useState(false);
   const w = whoOf(t);
   const meta = m.meta[t.category_id ?? ''];
-  const act = async (label: string, run: () => PromiseLike<{ error: { message: string } | null }>): Promise<void> => {
+  const act = async (label: string, run: () => PromiseLike<{ error: { message: string } | null }>, close?: boolean, undo?: () => void): Promise<void> => {
     setBusy(true);
-    try { await write(store, ['transactions'], run); toast(label); } catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
+    try { await write(store, ['transactions'], run); toast(label, undo); if (close) onDone?.(); } catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
   };
+  const unconfirm = (): void => { write(store, ['transactions'], () => supabase.from('transactions').update({ needs_review: true }).eq('id', t.id)).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error')); };
   const neutral = t.is_shared_topup || t.movement === 'moved' || t.movement === 'ignore';
   // money to or from a person counts as moved, unless it is given a spending category or added to a debt
   const toPerson = t.movement === 'person' && m.isTransfer(t.category_id);
@@ -370,25 +359,25 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
       <SheetHero amount={t.kind === 'income' ? `+${kr(t.amount_minor)}` : kr(t.amount_minor)} color={t.kind === 'income' ? C.in : undefined} line={t.name} />
       {t.needs_review ? (
         <Panel style={{ padding: 14, gap: 10 }}>
-          <T>Best guess: <Text style={{ fontFamily: F.strong }}>{meta?.label ?? 'no category yet'}</Text>. Right?</T>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}><Btn kind="ghost" label="Change" onPress={() => setPick('cat')} /></View>
-            <View style={{ flex: 1 }}><Btn label="Yes" disabled={!t.category_id} busy={busy} onPress={() => void act('Confirmed', () => supabase.from('transactions').update({ needs_review: false }).eq('id', t.id))} /></View>
-          </View>
+          {t.category_id ? (
+            <>
+              <T>Best guess: <Text style={{ fontFamily: F.strong }}>{meta?.label ?? 'no category yet'}</Text>. Right?</T>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}><Btn kind="ghost" label="Change" onPress={() => setPick('cat')} /></View>
+                <View style={{ flex: 1 }}><Btn label="Yes" busy={busy} onPress={() => void act('Confirmed', () => supabase.from('transactions').update({ needs_review: false }).eq('id', t.id), true, unconfirm)} /></View>
+              </View>
+            </>
+          ) : (
+            <>
+              <T>No category yet.</T>
+              <Btn label="Pick category" onPress={() => setPick('cat')} />
+            </>
+          )}
         </Panel>
       ) : null}
-      <Facts rows={facts} />
-      {t.reason || t.reason_source ? (
-        <Panel style={{ padding: 16, gap: 4 }}>
-          <T k="strong">Why</T>
-          <T>{t.reason ?? SOURCE[t.reason_source ?? '']}</T>
-          <T k="note">{SOURCE[t.reason_source ?? ''] ?? ''}{t.confidence !== null && t.confidence !== undefined && t.reason_source !== 'you' ? `, ${t.confidence >= 0.8 ? 'sure' : 'a best guess'}` : ''}</T>
-        </Panel>
-      ) : null}
-      {t.bank_transaction_id ? (raw ? <BankTextRows id={t.bank_transaction_id} /> : <Btn kind="link" label="Show the bank’s text" onPress={() => setRaw(true)} />) : null}
       <List>{[
-        !neutral ? <Row key="c" lead={<Disc icon="tag" />} title="Change category" onPress={() => setPick('cat')} /> : null,
-        !neutral && !toPerson && t.kind === 'expense' ? <Row key="s" lead={<Disc icon="split" />} title={splits.length ? 'Change parts' : 'Split into parts'} meta={splits.length ? undefined : 'Part of it was something else'} onPress={() => setPick('split')} /> : null,
+        !neutral && !t.needs_review ? <Row key="c" lead={<Disc icon="tag" />} title="Change category" onPress={() => setPick('cat')} /> : null,
+        !neutral && !toPerson && t.kind === 'expense' ? <Row key="s" lead={<Disc icon="split" />} title={splits.length ? 'Change parts' : 'Split into parts'} meta={splits.length ? undefined : `Another category, or shared with ${PARTNER}`} onPress={() => setPick('split')} /> : null,
         trip && onTrip ? <Row key="t" disabled={busy} lead={<Disc icon="plane" />} title="Not part of the trip" meta={`It goes back to ${home && m.meta[home] ? m.meta[home].label : 'its own category'}`}
           onPress={() => void act('Left out of the trip', () => supabase.from('transactions').update({ trip_exclude: true, trip_include: false }).eq('id', t.id))} /> : null,
         trip && !onTrip ? <Row key="t2" disabled={busy} lead={<Disc icon="plane" />} title={`Count it in ${trip.name}`}
@@ -401,6 +390,15 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
         ) : null,
       ].filter(Boolean) as ReactNode[]}</List>
       {t.source === 'bank' && t.shared ? <T k="note">Everything on the joint account is shared.</T> : null}
+      <Facts rows={facts} />
+      {t.reason || t.reason_source ? (
+        <Panel style={{ padding: 16, gap: 4 }}>
+          <T k="strong">Why</T>
+          {t.reason ? <T>{t.reason}</T> : null}
+          <T k="note">{SOURCE[t.reason_source ?? ''] ?? ''}{t.confidence !== null && t.confidence !== undefined && t.reason_source !== 'you' ? `, ${t.confidence >= 0.8 ? 'sure' : 'a best guess'}` : ''}</T>
+        </Panel>
+      ) : null}
+      {t.bank_transaction_id ? (raw ? <BankTextRows id={t.bank_transaction_id} /> : <Btn kind="link" label="Show the bank’s text" onPress={() => setRaw(true)} />) : null}
       {pick === 'cat' ? <CategoryPick t={t} m={m} onClose={() => { setPick(null); onDone?.(); }} /> : null}
       {pick === 'split' ? <PartsSheet t={t} m={m} onClose={() => setPick(null)} /> : null}
       {pick === 'debt' ? <LinkToDebt m={m} t={t} onClose={() => setPick(null)} /> : null}
@@ -418,9 +416,10 @@ export function BudgetEditor({ cat, cycle, budget, spent, last, onClose, scope =
   const [notes, setNotes] = useState(budget?.notes ?? '');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const typed = amt.trim() ? parseAmount(amt) : 0;
-  const changed = !!typed && typed !== budget?.amount_minor;
+  const [ask, setAsk] = useState(false);
   const usual = budget?.usual_minor ?? null;
+  const typed = amt.trim() ? parseAmount(amt) : 0;
+  const changed = !!typed && (typed !== budget?.amount_minor || usual != null);
   // once = just this cycle: the next cycle starts from the usual amount (0 = no budget then)
   async function save(remove = false, once = false): Promise<void> {
     const minor = remove ? 0 : typed;
@@ -439,15 +438,21 @@ export function BudgetEditor({ cat, cycle, budget, spent, last, onClose, scope =
       setErr(e instanceof Error ? (/shared_budgets/.test(e.message) ? 'Shared budgets aren’t switched on in the database yet.' : e.message) : 'Not saved.');
     } finally { setBusy(false); }
   }
+  // an empty or 0 amount removes the budget, so it asks first
+  const submit = (): void => (typed === 0 && budget ? setAsk(true) : void save());
   return (
     <Sheet open onClose={onClose} title={scope === 'shared' ? `${cat.name} shared budget` : `${cat.name} budget`}>
-      <T k="note">{kr(spent, true)} spent in the {cycle.name} cycle{last ? `, ${kr(last, true)} the cycle before` : ''}.</T>
-      <Field label="Budget this cycle" keyboardType="decimal-pad" autoFocus value={amt} placeholder="0" onChangeText={(v) => { setAmt(v); setErr(null); }} onSubmitEditing={() => changed ? undefined : void save()} error={err} style={{ fontFamily: F.num, fontSize: 34 }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+        <T k="meta">{kr(spent, true)} spent so far</T>
+        {last > 0 ? <Btn kind="link" label={`Last cycle ${kr(last, true)}`} onPress={() => { setAmt(minorToInput(last)); setErr(null); }} /> : null}
+      </View>
+      <Field label="Amount" keyboardType="decimal-pad" autoFocus value={amt} placeholder="0" onChangeText={(v) => { setAmt(v); setErr(null); }} onSubmitEditing={() => changed ? undefined : submit()} error={err} style={{ fontFamily: F.num, fontSize: 34 }} />
       <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional" multiline hint="**bold** works" />
-      <T k="note">{scope === 'shared' ? 'Counts each joint purchase in full. ' : 'Counts your purchases and your share of joint ones. '}{changed ? 'From now on: the next salary starts a new cycle with this limit. Just this cycle: the next cycle goes back to the usual amount.' : usual != null ? `Just this cycle. ${usual ? `Next cycle goes back to ${kr(usual, true)}.` : 'Next cycle has no budget.'}` : 'The next salary starts a new cycle with this limit again.'} Money left unspent isn’t added to it.</T>
+      {usual != null && (!changed || typed === budget?.amount_minor) ? <T k="note" style={{ paddingHorizontal: 4 }}>Next cycle: {usual ? kr(usual, true) : 'no budget'}</T> : null}
       {changed ? <View style={{ flexDirection: 'row', gap: 10 }}><View style={{ flex: 1 }}><Btn kind="ghost" label="Just this cycle" disabled={busy} onPress={() => void save(false, true)} /></View><View style={{ flex: 1 }}><Btn label="From now on" busy={busy} onPress={() => void save()} /></View></View>
-        : <Btn label="Save" busy={busy} onPress={() => void save()} />}
-      {budget ? <Btn kind="danger" label="Remove budget" disabled={busy} onPress={() => void save(true)} /> : null}
+        : <Btn label="Save" busy={busy} disabled={!amt.trim() && !budget} onPress={submit} />}
+      {ask ? <DeleteAsk what={`the ${cat.name} budget for the ${cycle.name} cycle`} busy={busy} onYes={() => void save(true)} onNo={() => setAsk(false)} />
+        : budget ? <Btn kind="danger" label="Remove budget" disabled={busy} onPress={() => setAsk(true)} /> : null}
     </Sheet>
   );
 }

@@ -1,18 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
-import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { useStore } from '@/core/data/store';
+import { pot } from '@/core/data/pot';
 import type { Cycle, Model, Scope } from '@/core/data/model';
 import type { CategoryRow, TransactionRow } from '@/core/data/types';
 import { budgetState, goneShare } from '@/core/domain/budget-state';
 import { dayLabel, daysBetween, kr, shortDate, ymd } from '@/core/fmt';
+import { PARTNER } from '@/core/partner';
 import { AuraPager } from '@/ui/aura/AuraPager';
+import { CycleClosedMoment, useClosedMoment } from '@/ui/aura/CycleClosedMoment';
 import { moodForPace, type Mood } from '@/ui/aura/moods';
 import { budgetColor, C, F } from '@/ui/kit/theme';
 import { Btn, Disc, Empty, Header, Icon, IconBtn, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, Seg, StatePill, T, tap } from '@/ui/kit/ui';
 import { BudgetEditor, Gate, hhmm, RichNote, TxRow, useDetail } from '@/ui/kit/money';
+import { saveLine, toSave } from './auraPages';
 
 function CyclePick({ m, idx, onPick }: { m: Model; idx: number; onPick: (id: string) => void }) {
   const c = m.cycles[idx];
@@ -32,7 +35,7 @@ const DAY = 86_400_000;
 const ACCOUNT: Record<Scope, string> = { personal: 'personal account', shared: 'joint account' };
 
 /** What is in the bank right now: the latest synced balance of the matching account. It spans every cycle, so it is never this cycle's number. */
-function BankLine({ m, scope, isCurrent }: { m: Model; scope: Scope; isCurrent: boolean }) {
+function BankLine({ m, scope }: { m: Model; scope: Scope }) {
   const router = useRouter();
   const bank = m.bankOf(scope);
   const which = bank && bank.accounts > 1 ? `${bank.accounts} ${ACCOUNT[scope]}s` : ACCOUNT[scope];
@@ -40,7 +43,8 @@ function BankLine({ m, scope, isCurrent }: { m: Model; scope: Scope; isCurrent: 
   const stale = at ? Date.now() - at.getTime() > DAY : false;
   const day = at ? dayLabel(ymd(at)) : '';
   const synced = at ? `${stale ? 'Last synced' : 'Synced'} ${/^(today|yesterday)$/i.test(day) ? day.toLowerCase() : day} at ${hhmm(at.toISOString())}` : null;
-  const label = bank ? `In the bank: ${kr(bank.minor, true)}, ${which} balance today. ${synced ?? ''}` : `In the bank: no balance for the ${which} yet.`;
+  const meta = bank ? `${which[0]?.toUpperCase()}${which.slice(1)} balance today${synced ? `, ${synced[0]?.toLowerCase()}${synced.slice(1)}` : ''}` : 'No balance from the bank yet.';
+  const label = bank ? `In the bank: ${kr(bank.minor, true)}. ${meta}` : `In the bank: ${meta}`;
   return (
     <Press scale={0.98} onPress={() => { tap(); router.push('/bank' as never); }} accessibilityRole="button" accessibilityLabel={label}>
       <Panel style={{ padding: 16, gap: 3 }}>
@@ -50,13 +54,7 @@ function BankLine({ m, scope, isCurrent }: { m: Model; scope: Scope; isCurrent: 
             ? <Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit>{kr(bank.minor, true)}</Text>
             : <T k="strong" style={{ color: C.ink3 }}>No balance</T>}
         </View>
-        {bank ? (
-          <>
-            <T k="meta">{`${which[0]?.toUpperCase()}${which.slice(1)} balance today${isCurrent ? '' : ', not at the end of this cycle'}`}</T>
-            <T k="meta">Includes money from earlier cycles</T>
-            <T k="meta" style={stale ? { color: C.ahead } : undefined}>{synced}</T>
-          </>
-        ) : <T k="meta">{`The bank hasn’t sent a balance for your ${which} yet. Open Settings, Accounts & sync, to sync it.`}</T>}
+        <T k="meta" style={stale ? { color: C.ahead } : undefined}>{meta}</T>
       </Panel>
     </Press>
   );
@@ -66,7 +64,7 @@ function BankLine({ m, scope, isCurrent }: { m: Model; scope: Scope; isCurrent: 
 function LeftAura({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Model['budgetsOf']>; scope: Scope }) {
   const { height } = useWindowDimensions();
   if (!b.list.length) {
-    return <Panel><Empty title={scope === 'shared' ? 'No shared budgets this cycle' : 'No budgets this cycle'} sub="Open a category below to set its limit." /></Panel>;
+    return <Panel><Empty title={scope === 'shared' ? 'No shared budgets this cycle' : 'No budgets this cycle'} sub="Tap a category below to set its budget." /></Panel>;
   }
   const mood: Mood = scope === 'shared' ? (b.left < 0 ? 'over' : 'shared') : moodForPace(b.left, b.total ? b.used / b.total : 0, goneShare(m, c));
   return (
@@ -74,7 +72,7 @@ function LeftAura({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Model[
       <AuraPager height={Math.round(height * 0.27)} pages={[{
         key: `${scope}-${c.id}`, mood, label: scope === 'shared' ? 'Left in shared budgets' : 'Left in budgets', amountMinor: b.left,
         line: `${kr(b.used, true)} spent of ${kr(b.total, true)}`,
-        subline: scope === 'shared' ? 'Joint purchases, counted in full' : 'Your purchases and your share of joint ones',
+        subline: scope === 'shared' ? 'Shared purchases in full' : 'Includes your share of shared purchases',
       }]} />
     </View>
   );
@@ -144,60 +142,39 @@ function BudgetList({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Mode
   const router = useRouter();
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale >= 1.75;
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const groups = m.cats.filter((cat) => cat.level === 1 && !m.incomeParents.has(cat.id) && !m.isTransfer(cat.id));
   const budgeted = new Map(b.list.map((item) => [item.id, item]));
-  const parents = [...b.list.flatMap(({ cat }) => cat?.level === 1 ? [cat] : []), ...groups.filter((cat) => !budgeted.has(cat.id))];
-  const children = new Map<string, CategoryRow[]>();
-  for (const cat of m.cats) {
-    if (cat.parent_id) {
-      const siblings = children.get(cat.parent_id) ?? [];
-      siblings.push(cat);
-      children.set(cat.parent_id, siblings);
-    }
-  }
-  const firstWithChildren = parents.find((cat) => children.has(cat.id))?.id;
-  const childSpend = new Map<string, number>();
-  for (const row of b.rows) {
-    for (const part of m.portions(row, scope)) {
-      if (part.category_id) childSpend.set(part.category_id, (childSpend.get(part.category_id) ?? 0) + part.minor);
-    }
-  }
+  const top = b.list.flatMap(({ cat }) => cat?.level === 1 ? [cat] : []);
+  const rest = groups.filter((cat) => !budgeted.has(cat.id)).sort((x, y) => (b.spent.get(y.id) ?? 0) - (b.spent.get(x.id) ?? 0));
   const share = goneShare(m, c);
   const detail = (id: string): void => router.push({ pathname: '/budget-detail', params: { cat: id, cycle: c.id, ...(scope === 'shared' ? { scope } : {}) } });
 
-  if (!parents.length) return <Panel><Empty title="No spending categories yet" /></Panel>;
+  if (!top.length && !rest.length) return <Panel><Empty title="No spending categories yet" /></Panel>;
+  const row = (cat: CategoryRow): React.JSX.Element => {
+    const item = budgeted.get(cat.id);
+    const spent = b.spent.get(cat.id) ?? 0;
+    const color = budgetColor(cat);
+    const subtitle = item ? `${kr(spent, true)} of ${kr(item.amount, true)}${item.budget.usual_minor != null ? ', this cycle only' : ''}` : `${kr(spent, true)} spent`;
+    const state = item ? budgetState(spent, item.amount, share) : 'none';
+    const remaining = item ? `${kr(Math.abs(item.left), true)} ${item.left < 0 ? 'over' : 'left'}${state === 'ahead' ? ', going fast' : ''}` : 'No budget';
+    return (
+      <List key={cat.id} animate>{[
+        <Row key={cat.id} stackEnd={largeText} accessibilityLabel={`${cat.name}, ${subtitle}, ${remaining}`} onPress={() => detail(cat.id)}
+          lead={<Disc icon={cat.icon} color={color} />}
+          title={<View style={{ gap: 5 }}><T k="strong">{cat.name}</T>{item ? <Meter spent={spent} amount={item.amount} share={share} height={5} color={color} /> : null}</View>}
+          meta={subtitle}
+          end={<View style={{ alignItems: largeText ? 'flex-start' : 'flex-end', gap: 4 }}>
+            {item ? <StatePill left={item.left} st={state} /> : null}
+            <Icon name="chev" size={15} color={C.ink3} />
+          </View>} />,
+      ]}</List>
+    );
+  };
   return (
     <View style={{ gap: 10 }}>
-      {parents.map((cat) => {
-        const item = budgeted.get(cat.id);
-        const spent = b.spent.get(cat.id) ?? 0;
-        const kids = children.get(cat.id) ?? [];
-        const isOpen = kids.length > 0 && (expanded[cat.id] ?? firstWithChildren === cat.id);
-        const color = budgetColor(cat);
-        const subtitle = item ? `${kr(spent, true)} of ${kr(item.amount, true)}${item.budget.usual_minor != null ? ', this cycle only' : ''}` : `${kr(spent, true)} spent`;
-        const state = item ? budgetState(spent, item.amount, share) : 'none';
-        const remaining = item ? `${kr(Math.abs(item.left), true)} ${item.left < 0 ? 'over' : 'left'}${state === 'ahead' ? ', going fast' : ''}` : 'No budget';
-        return (
-          <List key={cat.id} animate>{[
-            <Row key={cat.id} expanded={kids.length ? isOpen : undefined} stackEnd={largeText} accessibilityLabel={`${cat.name}, ${subtitle}, ${remaining}`}
-              onPress={() => kids.length ? setExpanded((state) => ({ ...state, [cat.id]: !isOpen })) : detail(cat.id)}
-              lead={<Disc icon={cat.icon} color={color} />}
-              title={<View style={{ gap: 5 }}><T k="strong">{cat.name}</T>{item ? <Meter spent={spent} amount={item.amount} share={share} height={5} color={color} /> : null}</View>}
-              meta={subtitle}
-              end={<View style={{ alignItems: largeText ? 'flex-start' : 'flex-end', gap: 4 }}>
-                {item ? <StatePill left={item.left} st={state} /> : <T k="meta">No budget</T>}
-                {kids.length ? <Animated.View style={[TURN, { transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }]}><Icon name="chev" size={15} color={C.ink3} /></Animated.View> : <Icon name="chev" size={15} color={C.ink3} />}
-              </View>} />,
-            ...(isOpen ? kids.map((kid) => (
-              <Row key={kid.id} stackEnd={largeText} lead={<View style={{ marginLeft: largeText ? 10 : 22 }}><Disc icon={kid.icon} color={kid.color} /></View>}
-                title={kid.name} end={<T k="num">{kr(childSpend.get(kid.id) ?? 0, true)}</T>} onPress={() => detail(kid.id)} />
-            )) : []),
-            ...(isOpen ? [<Row key="details" title={<T k="meta" style={{ marginLeft: 22 }}>{cat.name} budget details</T>}
-              end={<Icon name="chev" size={15} color={C.ink3} />} onPress={() => detail(cat.id)} />] : []),
-          ]}</List>
-        );
-      })}
+      {top.map(row)}
+      {rest.length ? <Sec right={<T k="num">{kr(rest.reduce((sum, cat) => sum + (b.spent.get(cat.id) ?? 0), 0), true)}</T>}>No budget</Sec> : null}
+      {rest.map(row)}
     </View>
   );
 }
@@ -213,18 +190,19 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
   const cycleIdx = requested >= 0 ? requested : m.cycles.findIndex((cycle) => cycle.id === m.current?.id);
   const c = m.cycles[cycleIdx] ?? null;
   const b = useMemo(() => m.budgetsOf(c, scope), [m, c, scope]);
+  const [moment, kept, closeMoment] = useClosedMoment(m);
   const [editing, setEditing] = useState(false);
   const sel = m.byId.get(params.cat ?? '');
   const parentName = sel && m.parentOf(sel.id)?.id !== sel.id ? m.parentOf(sel.id)?.name : undefined;
-  const sub = sel ? (scope === 'shared' ? (parentName ? `${parentName}, shared` : 'Shared budget') : parentName ?? 'Budget details') : undefined;
+  const sub = sel ? (parentName ? (scope === 'shared' ? `${parentName}, shared` : parentName) : (scope === 'shared' ? 'Shared budget' : 'Personal budget')) : undefined;
   const header = <Header back={!home} wrapTitle title={sel?.name ?? 'Budgets'} sub={sub} />;
   const scopes = <Seg value={scope} onChange={(next) => router.setParams({ scope: next })} options={[['personal', 'Personal'], ['shared', 'Shared']]} />;
   if (!c || !m.hasSalary) {
     return (
       <Screen onRefresh={store.sync} header={header}>
         {scopes}
-        <BankLine m={m} scope={scope} isCurrent />
-        <Panel><Empty title="No salary yet" sub="Budgets run from payday to payday. The first cycle starts when your salary arrives from the bank." /></Panel>
+        <BankLine m={m} scope={scope} />
+        <Panel><Empty title="No salary yet" sub="Your first cycle starts when it arrives." /></Panel>
       </Screen>
     );
   }
@@ -233,14 +211,15 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
   if (!sel) {
     return (
       <Screen onRefresh={store.sync} header={header}>
+        {home ? <CycleClosedMoment visible={moment} keptMinor={kept} onClose={closeMoment} /> : null}
         {scopes}
         {picker}
-        <View style={{ gap: 8 }}>
-          <LeftAura m={m} c={c} b={b} scope={scope} />
-          <BankLine m={m} scope={scope} isCurrent={c.id === m.current?.id} />
-        </View>
-        {c.real && scope === 'personal' ? <List>{[<NavRow key="plan" href={`/budgets-plan?cycle=${c.id}`} icon="sack" name="Cycle plan" />]}</List> : null}
         <CycleDays m={m} c={c} />
+        <LeftAura m={m} c={c} b={b} scope={scope} />
+        {scope === 'shared'
+          ? <List>{[<NavRow key="pot" href={`/shared?cycle=${c.id}`} icon="shared" name={`With ${PARTNER}`} sub={`${kr(pot(m, m.tx.filter(m.inCycle(c))).sharedBalance, true)} left in the pot`} />]}</List>
+          : c.real ? <List>{[<NavRow key="plan" href={`/budgets-plan?cycle=${c.id}`} icon="sack" name="Savings" sub={saveLine(toSave(m, c, b))} />]}</List> : null}
+        {c.id === m.current?.id ? <BankLine m={m} scope={scope} /> : null}
         <BudgetList m={m} c={c} b={b} scope={scope} />
       </Screen>
     );
@@ -253,6 +232,7 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
   const spentSel = spent(c);
   const lastSpent = spent(prev);
   const amount = item?.amount ?? 0;
+  const kids = sel.level === 1 ? m.cats.filter((cat) => cat.parent_id === sel.id) : [];
   const inCat = b.rows.filter((row) => m.spendingIn(row, sel.id, scope) > 0).reverse();
   const st = budgetState(spentSel, amount, goneShare(m, c));
   const mood: Mood = st === 'over' ? 'over' : scope === 'shared' ? 'shared' : st === 'ahead' ? 'ahead' : 'calm';
@@ -268,7 +248,12 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
       </View>
       {item?.budget.notes ? <RichNote text={item.budget.notes} /> : null}
       {sel.level === 1 && c.real ? <Btn kind="ghost" icon="edit" label={item ? 'Change budget' : 'Set budget'} onPress={() => setEditing(true)} /> : null}
-      {inCat.length ? <><Sec>Pace through the cycle</Sec><Pace m={m} c={c} cat={sel} budget={amount} scope={scope} /></> : null}
+      {kids.length ? <><Sec>Subcategories</Sec><List>{kids.map((kid) => (
+        <Row key={kid.id} lead={<Disc icon={kid.icon} color={kid.color} />} title={kid.name}
+          end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><T k="num">{kr(b.rows.reduce((sum, row) => sum + m.spendingIn(row, kid.id, scope), 0), true)}</T><Icon name="chev" size={15} color={C.ink3} /></View>}
+          onPress={() => router.push({ pathname: '/budget-detail', params: { cat: kid.id, cycle: c.id, ...(scope === 'shared' ? { scope } : {}) } })} />
+      ))}</List></> : null}
+      {inCat.length ? <><Sec>Spent by day</Sec><Pace m={m} c={c} cat={sel} budget={amount} scope={scope} /></> : null}
       <Sec right={inCat.length ? <Btn kind="link" label="All" onPress={allCharges} /> : undefined}>Transactions</Sec>
       {inCat.length ? <List>{inCat.slice(0, 12).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} categoryId={sel.id} scope={scope} />)}</List> : <Panel><Empty title="Nothing spent here this cycle" /></Panel>}
       {editing ? <BudgetEditor cat={sel} cycle={c} budget={item?.budget} spent={spentSel} last={lastSpent} scope={scope} onClose={() => setEditing(false)} /> : null}
@@ -276,7 +261,7 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
   );
 }
 
-/** The cycle budget check: salary, all budgets, and what is really left to save. */
+/** Savings: salary, what is spent, and what is left to save. */
 function Plan({ m }: { m: Model }) {
   const params = useLocalSearchParams<{ cycle?: string }>();
   const router = useRouter();
@@ -284,30 +269,25 @@ function Plan({ m }: { m: Model }) {
   const c = m.cycles[idx] ?? null;
   const b = m.budgetsOf(c);
   const [editing, setEditing] = useState<CategoryRow | null>(null);
-  const header = <Header back title="Cycle plan" />;
-  if (!c) return <Screen header={header}><Panel><Empty title="No salary yet" sub="The plan starts with your first salary." /></Panel></Screen>;
+  const header = <Header back title="Savings" />;
+  if (!c) return <Screen header={header}><Panel><Empty title="No salary yet" sub="Your first cycle starts when it arrives." /></Panel></Screen>;
   const ifAll = b.salary - b.total;
-  // What can be saved: the salary minus what is spent and the room still left in budgets (a budget will be used up).
-  // A finished cycle has no room left: it is simply what was saved.
-  const room = c.endOnExclusive && c.endOnExclusive <= m.today ? 0 : b.list.reduce((s, x) => s + Math.max(0, x.left), 0);
-  const real = b.salary - b.allMine - room;
-  const flow: [string, string, string?][] = [['If every budget is fully spent', ifAll < 0 ? kr(ifAll, true) : `${kr(ifAll, true)} to save`],
-    room ? ['Available to save', kr(real, true), real < 0 ? C.over : undefined] : ['Saved this cycle', kr(real, true), real < 0 ? C.over : undefined]];
+  const s = toSave(m, c, b);
+  const rows: [string, string][] = [['Salary', kr(s.salary, true)], ['Spent so far', kr(s.spent, true)], ...(s.room > 0 ? [['Left in budgets', kr(s.room, true)] as [string, string]] : []),
+    ['If budgets are used up', ifAll < 0 ? kr(ifAll, true) : `${kr(ifAll, true)} to save`]];
   return (
     <Screen header={header}>
       <CyclePick m={m} idx={idx} onPick={(id) => router.setParams({ cycle: id })} />
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        {[[kr(b.salary, true), 'Salary this cycle'], [kr(b.total, true), 'All budgets']].map(([v, k]) => (
-          <Panel key={k} style={{ flex: 1, padding: 16, gap: 2 }}><Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink }} adjustsFontSizeToFit numberOfLines={1}>{v}</Text><T k="meta">{k}</T></Panel>
-        ))}
-      </View>
-      <Sec>Cycle budget check</Sec>
-      <List>{flow.map(([k, v, color]) => <Row key={k} title={<T style={{ flexShrink: 1 }}>{k}</T>} end={<T k="num" style={color ? { color } : undefined}>{v}</T>} />)}</List>
-      <T k="note">Your spending counts your part of shared expenses. Money moved to the pot doesn’t count.</T>
-      <Sec>Used categories with no budget</Sec>
+      <Panel style={{ padding: 16, gap: 2 }}>
+        <Text style={{ fontFamily: F.num, fontSize: 30, color: s.minor < 0 ? C.over : C.ink }} adjustsFontSizeToFit numberOfLines={1}>{kr(s.minor, true)}</Text>
+        <T k="meta">{s.closed ? 'Saved' : 'To save'}</T>
+      </Panel>
+      <List>{rows.map(([k, v]) => <Row key={k} title={<T style={{ flexShrink: 1 }}>{k}</T>} end={<T k="num">{v}</T>} />)}</List>
+      <Sec>Spent without a budget</Sec>
       {b.unbudgeted.length ? <List>{b.unbudgeted.map((x) => (
         <Row key={x.cat.id} disabled={!c.real} onPress={() => setEditing(x.cat)} lead={<Disc icon={x.cat.icon} color={x.cat.color} />} title={x.cat.name} meta={`${kr(x.spent, true)} spent`} end={<T k="strong">Set</T>} />
-      ))}</List> : <Panel><Empty title="All used categories have a budget." sub="" /></Panel>}
+      ))}</List> : <Panel><Empty title="Every category you used has a budget" /></Panel>}
+      <List>{[<NavRow key="goals" href="/bank" icon="savings" name="Savings goals" />]}</List>
       {editing ? <BudgetEditor cat={editing} cycle={c} spent={b.spent.get(editing.id) ?? 0} last={m.budgetsOf(m.prevOf(c)).spent.get(editing.id) ?? 0} onClose={() => setEditing(null)} /> : null}
     </Screen>
   );
@@ -317,5 +297,3 @@ export function BudgetsScreen(): React.JSX.Element { return <Gate>{(m) => <Budge
 /** The first screen: budgets with the bank balance beside them, no Back. */
 export function BudgetsHome(): React.JSX.Element { return <Gate>{(m) => <Budgets m={m} home />}</Gate>; }
 export function PlanScreen() { return <Gate>{(m) => <Plan m={m} />}</Gate>; }
-
-const TURN = { transitionProperty: 'transform', transitionDuration: '220ms', transitionTimingFunction: 'ease-out' } as const;

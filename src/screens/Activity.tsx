@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, FadeOut } from 'react-native-reanimated';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useStore, write } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
 import type { TransactionRow } from '@/core/data/types';
+import { PARTNER } from '@/core/partner';
 import { addDays, kr, shortDate } from '@/core/fmt';
 import { C, F } from '@/ui/kit/theme';
-import { Btn, Empty, Header, Icon, IconBtn, List, Panel, Screen, Sec, Seg, T, useToast } from '@/ui/kit/ui';
+import { Btn, Empty, Header, Icon, IconBtn, List, Panel, Press, Screen, Sec, Seg, T, tap, useToast } from '@/ui/kit/ui';
 import { DayList, Gate, SyncLine, TxRow, useDetail } from '@/ui/kit/money';
-import { InboxHelp } from './InboxGuide';
 import { TripNow } from './TripsKit';
 
 type Filter = 'all' | 'mine' | 'shared';
@@ -33,12 +33,15 @@ function Inbox({ m }: { m: Model }) {
   const store = useStore();
   const toast = useToast();
   const open = useDetail();
+  const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const items = m.inbox;
   if (!items.length) return null;
+  const review = (ids: string[], needs: boolean) => write(store, ['transactions'], () => supabase.from('transactions').update({ needs_review: needs }).in('id', ids));
+  const undo = (ids: string[]) => () => { review(ids, true).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error')); };
   const confirm = async (ids: string[]): Promise<void> => {
     setBusy(ids.length > 1 ? 'all' : ids[0]!);
-    try { await write(store, ['transactions'], () => supabase.from('transactions').update({ needs_review: false }).in('id', ids)); toast(ids.length > 1 ? `Confirmed ${ids.length}` : 'Confirmed'); }
+    try { await review(ids, false); toast(ids.length > 1 ? `Confirmed ${ids.length}` : 'Confirmed', undo(ids)); }
     catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(null); }
   };
   const ready = items.filter((t) => t.category_id).map((t) => t.id);
@@ -47,16 +50,21 @@ function Inbox({ m }: { m: Model }) {
       <Sec right={
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           {ready.length > 1 ? <Btn kind="link" label="All look right" disabled={Boolean(busy)} onPress={() => void confirm(ready)} /> : null}
-          <InboxHelp />
+          <Press accessibilityRole="button" accessibilityLabel="How the Inbox works" hitSlop={12} onPress={() => { tap(); router.push('/guide?page=2' as never); }}>
+            <Icon name="help" size={19} color={C.ink3} />
+          </Press>
         </View>
       }>Inbox, {items.length} to check</Sec>
       <List animate>{items.map((t) => (
         <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}><TxRow t={t} m={m} onOpen={open} /></View>
-          <View style={{ paddingRight: 10 }}><Btn kind="ghost" label={busy === t.id ? '…' : 'Yes'} disabled={Boolean(busy) || !t.category_id} onPress={() => void confirm([t.id])} /></View>
+          <View style={{ paddingRight: 10 }}>
+            {t.category_id
+              ? <Btn kind="ghost" label={busy === t.id ? '…' : 'Yes'} accessibilityLabel={`Confirm ${t.name}`} disabled={Boolean(busy)} onPress={() => void confirm([t.id])} />
+              : <Btn kind="ghost" label="Pick" accessibilityLabel={`Pick a category for ${t.name}`} onPress={() => open(t)} />}
+          </View>
         </View>
       ))}</List>
-      <T k="note">Each one already counts with its best guess. Tap one to change it.</T>
     </>
   );
 }
@@ -100,15 +108,19 @@ function Transactions({ m }: { m: Model }) {
   const visible = groups.slice(0, q.trim() || catParam ? shown + 2 : shown);
   const total = scoped.reduce((a, t) => a + (catParam ? m.spendingIn(t, catParam, scope) : m.mine(t)), 0);
   const catName = catParam === 'uncategorized' ? 'Uncategorized' : catParam ? m.byId.get(catParam)?.name : null;
+  const pushedShared = params.shared === '1' && !catParam;
+  const inboxShown = !catParam && !q.trim() && m.inbox.length > 0;
   const cycle = m.cycles.find((item) => item.id === params.cycle) ?? m.current;
   const heading = catParam && from
     ? (until ? `${shortDate(from)} – ${shortDate(addDays(until, -1))}` : `Since ${shortDate(from)}`)
     : catParam ? 'All time'
     : cycle ? `${cycle.name} cycle, ${shortDate(cycle.startOn)} – ${shortDate(cycle.endInclusive)}` : undefined;
 
+  const count = <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}><T k="note">{scoped.length} {scoped.length === 1 ? 'transaction' : 'transactions'}</T><T k="note">{scope === 'shared' ? 'Shared spending' : 'Your spending'} {kr(total)}</T></View>;
+
   return (
     <Screen onRefresh={store.sync} header={
-      <Header title={catName ?? 'Activity'} back={Boolean(catParam)} sub={heading}
+      <Header title={catName ?? (pushedShared ? `With ${PARTNER}` : 'Activity')} back={Boolean(catParam) || pushedShared} sub={heading}
         right={<IconBtn name={searchOpen ? 'close' : 'search'} label={searchOpen ? 'Close search' : 'Search'} onPress={() => { setSearchOpen((s) => !s); if (searchOpen) setQ(''); }} />} />
     }>
       {!catParam ? <SyncLine /> : null}
@@ -118,15 +130,16 @@ function Transactions({ m }: { m: Model }) {
           <TextInput autoFocus value={q} onChangeText={setQ} placeholder="Name, note, category or date" placeholderTextColor={C.ink3} style={{ flex: 1, minHeight: 48, color: C.ink, fontFamily: F.body, fontSize: 16 }} autoCorrect={false} keyboardAppearance="dark" clearButtonMode="while-editing" returnKeyType="search" />
         </Animated.View>
       ) : null}
-      {!catParam && !q.trim() ? <TripNow m={m} /> : null}
       {!catParam && !q.trim() ? <Inbox m={m} /> : null}
-      <Seg value={filter} onChange={setFilter} options={[['all', 'All'], ['mine', 'Yours'], ['shared', 'Shared']]} />
-      {(q.trim() || catParam || filter !== 'all') && scoped.length > 0 ? (
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}><T k="note">{scoped.length} {scoped.length === 1 ? 'transaction' : 'transactions'}</T><T k="note">{scope === 'shared' ? 'Joint spending' : 'Your spending'} {kr(total)}</T></View>
-      ) : null}
+      {!catParam && !q.trim() ? <TripNow m={m} /> : null}
+      {catParam && scoped.length > 0 ? count : null}
+      {/* with the Inbox above, the history gets its title and the filter sits under it */}
+      {inboxShown && scoped.length > 0 ? <Sec>{visible[0]?.title}</Sec> : null}
+      {scope !== 'shared' ? <Seg value={filter} onChange={setFilter} options={[['all', 'All'], ['mine', 'Yours'], ['shared', 'Shared']]} /> : null}
+      {!catParam && (q.trim() || filter !== 'all') && scoped.length > 0 ? count : null}
       {/* a new filter fades the list in rather than snapping it */}
       <Animated.View key={filter} entering={LIST_SWAP} style={{ gap: 12 }}>
-      {!m.tx.length ? <Panel><Empty title="No transactions yet" sub="What you spend, what comes in and what you move to the pot arrives from your bank, day by day." /></Panel>
+      {!m.tx.length ? <Panel><Empty title="No transactions yet" sub="They arrive from your bank." /></Panel>
         : !scoped.length ? <Panel><Empty title="Nothing matches" sub="Try another name or a date like 24.11." /></Panel>
         : catParam && from ? <DayList rows={scoped} m={m} onOpen={open} categoryId={catParam} scope={scope} />
         : visible.map((g, i) => (

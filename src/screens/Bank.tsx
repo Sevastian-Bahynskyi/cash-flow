@@ -42,7 +42,7 @@ function Accounts({ t }: { t: Tables }) {
       await Linking.openURL(url);
     } catch (e) { toast(e instanceof Error ? e.message : 'Couldn’t start the renewal.', undefined, 'error'); } finally { setBusy(null); }
   };
-  if (!t.bank_connections.length) return <Panel><Empty title="No bank connected" sub="Cashflow reads your accounts through Enable Banking, read-only." /></Panel>;
+  if (!t.bank_connections.length) return <Panel><Empty title="No bank connected" sub="Bank accounts show here once a bank is connected." /></Panel>;
   return (
     <>
       <SyncLine />
@@ -51,9 +51,9 @@ function Accounts({ t }: { t: Tables }) {
         const accs = t.bank_accounts.filter((a) => a.connection_id === c.id);
         return (
           <View key={c.id} style={{ gap: 10 }}>
-            <Sec right={<Btn kind="link" label={busy === c.id ? 'Opening…' : 'Renew access'} disabled={busy === c.id} onPress={() => void renew(c.id)} />}>{c.aspsp_name}</Sec>
+            <Sec right={days < 30 ? <Btn kind="link" label={busy === c.id ? 'Opening…' : 'Renew access'} disabled={busy === c.id} onPress={() => void renew(c.id)} /> : undefined}>{c.aspsp_name}</Sec>
             <List>{accs.map((a) => (
-              <Row key={a.id} lead={<Disc icon={a.role === 'joint' ? 'shared' : a.role === 'savings' ? 'savings' : 'bank'} />} title={`${a.name ?? ROLE[a.role]} · ${a.currency}`}
+              <Row key={a.id} lead={<Disc icon={a.role === 'joint' ? 'shared' : a.role === 'savings' ? 'savings' : 'bank'} />} title={`${a.name ?? ROLE[a.role]}, ${a.currency}`}
                 meta={`${ROLE[a.role]}${a.last_error ? ', last sync failed' : a.last_synced_at ? `, synced ${dayLabel(a.last_synced_at.slice(0, 10)).toLowerCase()}` : ''}`}
                 end={<T k="num">{a.balance_minor === null ? '–' : kr(a.balance_minor, false, a.currency)}</T>} />
             ))}</List>
@@ -99,7 +99,7 @@ function Actions({ x }: { x: Item }) {
       <Sec>History</Sec>
       {x.history.length ? <List>{x.history.map((e) => (
         <Row key={e.id} lead={<Disc icon={e.kind === 'add' ? 'in' : e.kind === 'set' ? 'edit' : 'out'} />} title={word[e.kind] ?? e.kind} meta={`${dayLabel(e.occurred_on)}${e.note ? `, ${e.note}` : ''}`} end={<T k="num">{kr(e.amount_minor, true)}</T>} />
-      ))}</List> : <Panel><Empty title="No history yet." sub="" /></Panel>}
+      ))}</List> : <Panel><Empty title="No history yet" /></Panel>}
     </>
   );
 }
@@ -153,7 +153,7 @@ function EditForm({ x, t, onDone }: { x: Item | null; t: Tables; onDone: () => v
 function BankSheet({ x, t, onClose }: { x: Item | null; t: Tables; onClose: () => void }) {
   const [editing, setEditing] = useState(!x);
   return (
-    <Sheet open onClose={onClose} title={editing ? (x ? 'Edit' : 'New savings') : x?.name ?? ''} right={!editing ? <IconBtn name="edit" label="Edit" onPress={() => setEditing(true)} /> : undefined}>
+    <Sheet open onClose={onClose} title={editing ? (x ? 'Edit' : 'New goal') : x?.name ?? ''} right={!editing ? <IconBtn name="edit" label="Edit" onPress={() => setEditing(true)} /> : undefined}>
       {editing || !x ? <EditForm x={x} t={t} onDone={onClose} /> : <Actions x={x} />}
     </Sheet>
   );
@@ -168,13 +168,13 @@ function Bank({ t }: { t: Tables }) {
       meta={sub} end={<T k="num">{right}</T>} />
   );
   const cur = open?.id ? sv.find((x) => x.id === open.id) ?? null : null;
-  const list = sv.map((s) => row(s, kr(s.value, true), s.goal ? (s.value >= s.goal ? `Goal reached, ${kr(s.goal, true)}` : `${pct(s.value, s.goal)} of 100 toward ${kr(s.goal, true)}`) : 'No goal set yet', s.goal ? Math.min(100, pct(s.value, s.goal)) : null));
+  const list = sv.map((s) => row(s, kr(s.value, true), s.goal ? (s.value >= s.goal ? `Goal reached, ${kr(s.goal, true)}` : `${kr(s.goal - s.value, true)} to go of ${kr(s.goal, true)}`) : 'No goal set yet', s.goal ? Math.min(100, pct(s.value, s.goal)) : null));
   return (
     <>
       <Accounts t={t} />
       <View style={{ gap: 10 }}>
-        <Sec right={<Btn kind="link" label="New" onPress={() => setOpen({ id: null })} />}>Savings goals</Sec>
-        {list.length ? <List>{list}</List> : <Panel><Empty title="No goals yet. Name one and tie it to your savings account." sub="" /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="New goal" onPress={() => setOpen({ id: null })} /></View></Panel>}
+        <Sec right={<Btn kind="link" label="New goal" onPress={() => setOpen({ id: null })} />}>Savings goals</Sec>
+        {list.length ? <List>{list}</List> : <Panel><Empty title="No savings goals" sub="A goal can follow your savings account." /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="New goal" onPress={() => setOpen({ id: null })} /></View></Panel>}
       </View>
       {open && (open.id === null || cur) ? <BankSheet key={open.id ?? 'new'} x={cur} t={t} onClose={() => setOpen(null)} /> : null}
     </>
@@ -183,5 +183,5 @@ function Bank({ t }: { t: Tables }) {
 
 export default function BankScreen() {
   const store = useStore();
-  return <Gate>{() => <Screen onRefresh={store.sync} header={<Header back title="Accounts & sync" sub="Your banks, balances and savings goals" />}>{store.tables ? <Bank t={store.tables} /> : null}</Screen>}</Gate>;
+  return <Gate>{() => <Screen onRefresh={store.sync} header={<Header back title="Accounts & sync" />}>{store.tables ? <Bank t={store.tables} /> : null}</Screen>}</Gate>;
 }
