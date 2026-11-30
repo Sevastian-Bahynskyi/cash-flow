@@ -75,25 +75,26 @@ const isNeutral = (t: TripTx, cats?: readonly Cat[]): boolean => !isPurchase(t) 
 
 // A currency used by one country names it; the euro does not.
 const CUR_COUNTRY: Record<string, string> = { SEK: 'SE', NOK: 'NO', GBP: 'GB', USD: 'US', CHF: 'CH', PLN: 'PL', CZK: 'CZ', HUF: 'HU', ISK: 'IS', TRY: 'TR', JPY: 'JP', THB: 'TH', CAD: 'CA', AUD: 'AU', RON: 'RO' }
-const CAPITAL: Record<string, string> = { DK: 'Copenhagen', IT: 'Rome', FR: 'Paris', ES: 'Madrid', DE: 'Berlin', GB: 'London', NL: 'Amsterdam', BE: 'Brussels', AT: 'Vienna', CH: 'Bern', PT: 'Lisbon', GR: 'Athens', SE: 'Stockholm', NO: 'Oslo', FI: 'Helsinki', PL: 'Warsaw', CZ: 'Prague', HU: 'Budapest', IE: 'Dublin', HR: 'Zagreb', US: 'Washington' }
 const fold = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-// Old geocodes (before the chain flag) put city-less names abroad in the capital and Danish chains in Aarhus: a key without its city word there is a guess.
 const named = (p: PlaceRow): boolean => Boolean(p.city && fold(p.key).includes(fold(p.city).slice(0, 5)))
-const guessed = (p: PlaceRow, foreign: boolean): boolean => Boolean(p.chain) || Boolean(p.city && !named(p) && ((p.city === CAPITAL[p.country_iso ?? ''] && (p.country_iso !== HOME || foreign)) || (p.city === 'Aarhus' && foreign)))
+// A city the key does not name is the geocoder's guess (old geocodes put city-less names abroad in the capital and every small shop in Aarhus), and so is a chain's.
+const guessed = (p: PlaceRow): boolean => Boolean(p.chain) || Boolean(p.city && !named(p))
 
 /** A row's own evidence. fixed: never takes a stay's place (bills, kroner apps); kroner: paid in DKK; guess: its place is a chain or a guessed city; named: its text names its city; brand: a one-country chain (Monoprix) fixes the country. */
 function evidence(t: TripTx, places: ReadonlyMap<string, PlaceRow>, cats?: readonly Cat[]): { w: Where; fixed: boolean; kroner: boolean; guess: boolean; named: boolean; brand: boolean } {
   const p = places.get(placeKey(t)) ?? null
   const online = Boolean(p?.online)
   const foreign = Boolean(t.currency_code && t.currency_code !== 'DKK')
-  const weak = p ? guessed(p, foreign) : false
+  const weak = p ? guessed(p) : false
   const brand = Boolean(p?.chain && p.country_iso && p.country_iso !== HOME)
-  // A bank's kroner is real, so only a chain is a guess there; on a typed-in row the kroner may be euro, so the old Aarhus/capital guesses count too.
-  const base = { fixed: false, kroner: !foreign, guess: p ? guessed(p, foreign || t.source === 'manual') : false, named: false, brand }
+  const base = { fixed: false, kroner: !foreign, guess: weak, named: false, brand }
   const at = (sure: Sure, country: string | null, real: boolean): Where => ({ country, city: real ? p?.city ?? null : null, lat: real ? p?.lat ?? null : null, lng: real ? p?.lng ?? null : null, online, sure })
   if (isNeutral(t, cats)) return { ...base, w: at('none', p?.country_iso ?? (foreign ? null : t.country_iso), !weak), fixed: true }
-  // A place named with its city is evidence; abroad paid in kroner still counts (bank rows before currency backfill).
-  if (p && !online && !weak && p.country_iso && !(foreign && p.country_iso === HOME)) return { ...base, w: at('strong', p.country_iso, true), named: named(p) }
+  // A place's country abroad is evidence even paid in kroner (some banks book every payment abroad in kroner), a one-country brand's too; its city only when the text names it.
+  // Home is evidence only at a named town or a Danish shop with no town: a guessed Aarhus says nothing.
+  // A flight or booking site is bought from anywhere, so in kroner it does not say you were there (a local tour agency does).
+  const booking = !foreign && (TRAVEL_NAME.test(t.name) || /^(3\d{3}|4511)$/.test(t.mcc ?? ''))
+  if (p && !online && p.country_iso && (p.country_iso === HOME ? !weak && !foreign : !booking)) return { ...base, w: at('strong', p.country_iso, !weak), named: !weak && named(p) }
   // The row's own country is a hint, and DK is wrong on rows paid in another currency.
   const hint = t.country_iso && !(foreign && t.country_iso === HOME) ? t.country_iso : null
   const country = (brand ? p!.country_iso : null) ?? hint ?? (p?.country_iso && !(foreign && p.country_iso === HOME) ? p.country_iso : null) ?? (foreign ? CUR_COUNTRY[t.currency_code!] ?? null : null)
@@ -134,7 +135,8 @@ export function locate(rows: readonly TripTx[], places: ReadonlyMap<string, Plac
     const on = t.occurred_on
     const span = spans.find(([a, b]) => on >= a && on <= b)
     const home = w.country === HOME
-    if (!span || fixed || (home ? !(guess && on > span[0]) : named) || (kroner && on === span[0] && !(w.country && !home))) continue
+    // On the first day an unplaced kroner row is still home, unless it is filed under Travel (a meal at the airport or on arrival).
+    if (!span || fixed || (home ? !(guess && on > span[0]) : named) || (kroner && on === span[0] && !(w.country && !home) && !(cats && isTravel(cats, t.category_id)))) continue
     const pick = (ok: (a: { on: string; w: Where }) => boolean) => anchors.filter((a) => a.on >= span[0] && a.on <= span[1] && ok(a)).sort((x, y) => daysApart(x.on, on) - daysApart(y.on, on) || x.on.localeCompare(y.on))[0]
     const c = home ? null : w.country
     const a = pick((x) => x.on === on && x.w.country === c) ?? (brand ? undefined : pick((x) => daysApart(x.on, on) <= 1)) ?? pick((x) => !c || x.w.country === c)
@@ -197,7 +199,8 @@ export function backHome(trip: TripRow, rows: readonly TripTx[], places: Readonl
 // Booked ahead: travel card codes (airlines 3000–3999, trains, ferries, flights, agencies, hotels, car hire) and names.
 const TRAVEL_MCC = new Set(['4111', '4112', '4131', '4411', '4511', '4722', '7011', '7512'])
 const TRAVEL_NAME = /trainline|tren[it]?talia|ryanair|easyjet|wizz ?air|\bsas\b|norwegian|booking\.com|airbnb|get ?your ?guide|hotels\.com|kiwi\.com|expedia|flixbus|lufthansa|\bklm\b|vueling|hostelworld|airport|lufthavn|cph parking/i
-const isTravelBuy = (t: TripTx, cats?: readonly Cat[]): boolean => TRAVEL_NAME.test(t.name) || TRAVEL_MCC.has(t.mcc ?? '') || /^3\d{3}$/.test(t.mcc ?? '') || Boolean(cats && isTravel(cats, t.category_id))
+// The Travel category only for rows without a card code: a bank row's code is the truth, and meals abroad often sit in Travel.
+const isTravelBuy = (t: TripTx, cats?: readonly Cat[]): boolean => TRAVEL_NAME.test(t.name) || TRAVEL_MCC.has(t.mcc ?? '') || /^3\d{3}$/.test(t.mcc ?? '') || Boolean(!t.mcc && cats && isTravel(cats, t.category_id))
 // Getting there and back: fuel, parking, taxi, tolls, or a Transport category (typed-in rows have no card code). Only on a trip's edge days, never months ahead.
 const WAY_MCC = new Set(['5541', '5542', '7523', '4121', '4784'])
 const isWayBuy = (t: TripTx, cats?: readonly Cat[]): boolean => isPurchase(t) && !isNeutral(t, cats) && (isTravelBuy(t, cats) || WAY_MCC.has(t.mcc ?? '') || Boolean(cats && /^transport$/i.test(parentName(cats, t.category_id))))
@@ -275,7 +278,7 @@ export function findStays(rows: readonly TripTx[], places: ReadonlyMap<string, P
   }).reverse()
 }
 
-/** "Milan, Alassio & Monaco": the cities stayed in longest (up to 3, in order); else the countries ("Italy & France"); never a guessed capital. */
+/** "Milan, Alassio & Monaco": the places stayed in longest (up to 3, in order), a country with no known city by its name ("Poronin & Bulgaria"); never a guessed capital. */
 export function tripName(legs: readonly Leg[]): string {
   const pick = (key: (l: Leg) => string | null): string[] => {
     const days = new Map<string, number>()
@@ -283,8 +286,7 @@ export function tripName(legs: readonly Leg[]): string {
     const top = new Set([...days].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k))
     return [...days.keys()].filter((k) => top.has(k))
   }
-  const names = pick((l) => l.city)
-  const list = names.length ? names : pick((l) => l.country).map(countryName)
+  const list = pick((l) => l.city ?? (legs.some((x) => x.country === l.country && x.city) ? null : countryName(l.country)))
   return list.length > 1 ? `${list.slice(0, -1).join(', ')} & ${list.at(-1)}` : list[0] ?? 'Trip abroad'
 }
 

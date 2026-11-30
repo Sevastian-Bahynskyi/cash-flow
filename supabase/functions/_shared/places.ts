@@ -5,7 +5,9 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { callModel, scrubber } from "./classify/ai.ts";
 import { loadContext } from "./classify/context.ts";
 
-const BATCH = 12;
+// The model reasons per row: 12 rows of shops abroad ran out of tokens and came back empty, so few rows, several calls at once.
+const BATCH = 4;
+const PARALLEL = 6;
 const ISO2 = /^[A-Z]{2}$/;
 // Money between people and own accounts has no place.
 const NO_SHOP = new Set(["moved", "topup", "person", "ignore"]);
@@ -24,17 +26,19 @@ type Merchant = { key: string; name: string; bank: string | null; mcc: string | 
 export type Place = { country_iso: string | null; city: string | null; lat: number | null; lng: number | null; online: boolean; chain: boolean };
 
 const prompt = (rows: Merchant[]): string => [
-  "Each row is a card payment merchant from a personal bank account of someone who lives in Aarhus, Denmark: row | name | bank text | card merchant code | currency paid in | country noted by the owner | category.",
-  "Say where the merchant is: ISO 3166-1 alpha-2 country, the city, and that city's centre as lat/lng. Only say what the name or bank text shows. Never invent a city: no capital, no famous city, no guess from the country.",
+  "Each row is a card payment merchant from a personal bank account of someone who lives in Aarhus, Denmark and travels abroad: row | name | bank text | card merchant code | foreign currency paid in | country noted by the owner | category.",
+  "Say where the merchant is: ISO 3166-1 alpha-2 country, the city, and that city's centre as lat/lng. Only say what the name or bank text shows. Never invent a city: no capital, no famous city, no home city, no guess from the country.",
   "Online shops, apps, subscriptions and web services (Spotify, Apple, Zalando, Wolt, Temu, Claude): online true, chain false, country/city/lat/lng null.",
-  "Scooters, bikes and cars rented in an app (Lime, Voi, Tier, Bolt rides) are used in a street, not online: online false, chain true, city from the text only.",
-  "Text that names a city, town or branch: that place, chain false. 'Rema 1000 Tilst' is Tilst, 'lidl198arhushasle' is Lidl in Aarhus, 'Pizza Kebab Alassio' is Alassio, 'High Tower In Milan' is Milan, 'METRO BARCELONA' is Barcelona.",
-  "Judge each row alone: never take a city from another row in this list.",
-  "A chain or brand name with no branch city in the text: chain true, city/lat/lng null. Give the country only when the brand exists in one country (Mercadona: ES); a brand in many countries gets country null (Carrefour, McDonald's, Primark, Lidl, Lime, Burger King, Starbucks, Zara, Mix Markt). Chains are chains in any size: Fradiavolo is an Italian pizza chain (IT), Fleggaard is a border shop chain in Germany (DE), never Danish.",
-  "Danish-only chains with no branch city (Netto, Rema 1000, Føtex, Bilka, DSB, 7-Eleven DK): country DK, city Aarhus with Aarhus's lat/lng, chain true. A small local business paid in DKK with no city in the text: DK, Aarhus, chain false.",
-  "The currency and the owner's country are hints only: they may help choose a country but never give a city. Paid in a currency other than DKK: never Denmark or Aarhus. When you cannot tell at all, every field null, chain false, online false.",
+  "Scooters, bikes and cars rented in an app (Lime, Voi, Tier, Bolt rides, CityBee, GreenMobility) are used in a street, not online: online false, chain true, city from the text only.",
+  "Text that names a city, town or branch as the shop's location: that place, chain false. 'Rema 1000 Tilst' is Tilst, 'lidl198arhushasle' is Lidl in Aarhus, 'Pizza Kebab Alassio' is Alassio, 'High Tower In Milan' is Milan, 'METRO BARCELONA' is Barcelona, 'IBIS LYON CENTRE' is Lyon. A shop named after a place it is not in is no location ('Terrazza Ravello', 'Pizzeria Napoli', 'Cafe Paris' can be anywhere): city null.",
+  "A one-of-a-kind place has one location: a landmark, museum, theme park or airport ('Louvre' is Paris, 'Sagrada Familia' is Barcelona, 'Legoland Billund' is Billund).",
+  "The country can show without a city: the language of the words (Estonian 'pood', 'kauplus'; Lithuanian 'parduotuve'; Spanish 'CL' street, 'S.L.'; Italian 'ristorante', 'SRL'; Polish 'ul.', 'sp. z o.o.'; Bulgarian 'OOD'; Turkish 'A.S.', 'turizm'), a web domain's country ending ('.lt' is LT, '.ee' is EE), a street address. Danish words or a Danish address: DK. Then give the country, city/lat/lng null.",
+  "Judge each row alone: never take a city or country from another row in this list.",
+  "A chain or brand name with no branch city in the text: chain true, city/lat/lng null. Give the country only when the brand exists in one country (Mercadona: ES, ÖBB: AT); a brand in many countries gets country null (Carrefour, McDonald's, Primark, Lidl, Lime, Burger King, Starbucks, Zara, Mix Markt). Chains are chains in any size: Fradiavolo is an Italian pizza chain (IT), Fleggaard is a border shop chain in Germany (DE), never Danish.",
+  "Danish-only chains with no branch city (Netto, Rema 1000, Føtex, Bilka, DSB, 7-Eleven DK): country DK, city Aarhus with Aarhus's lat/lng, chain true.",
+  "Kroner says nothing about where a shop is (the bank books card payments abroad in kroner too), so only a foreign currency is shown. A foreign currency, the card merchant code and the owner's country are hints only: they may help choose a country but never give a city. A foreign currency is never Denmark. When the text shows no country, every field null, chain false, online false: never default to Denmark or Aarhus.",
   'Return strict JSON only: {"results":[{"key":"the row number","country":"IT","city":"Alassio","lat":44.01,"lng":8.17,"online":false,"chain":false}]}',
-  `Rows:\n${rows.map((m, i) => `${i} | ${m.name} | ${m.bank ?? "-"} | ${m.mcc ?? "-"} | ${[...m.currencies].join(", ") || "-"} | ${m.country ?? "-"} | ${m.category ?? "-"}`).join("\n")}`,
+  `Rows:\n${rows.map((m, i) => `${i} | ${m.name} | ${m.bank ?? "-"} | ${m.mcc ?? "-"} | ${[...m.currencies].filter((c) => c !== "DKK").join(", ") || "-"} | ${m.country ?? "-"} | ${m.category ?? "-"}`).join("\n")}`,
 ].join("\n\n");
 
 const norm = (s: string): string => s.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").replace(/aa/g, "a");
@@ -136,8 +140,8 @@ export async function fillPlaces(db: SupabaseClient, userId: string, limit = 75,
   const keys = [...new Set([...seen.map((r) => r.key), ...merchants.keys()])];
 
   let placed = 0;
-  for (let i = 0; i < todo.length; i += BATCH) {
-    const batch = todo.slice(i, i + BATCH);
+  const batches = Array.from({ length: Math.ceil(todo.length / BATCH) }, (_, i) => todo.slice(i * BATCH, (i + 1) * BATCH));
+  const one = async (batch: Merchant[]): Promise<void> => {
     let raw: string | null = null;
     try {
       // Rows go by number, with names of people the owner knows scrubbed.
@@ -146,6 +150,9 @@ export async function fillPlaces(db: SupabaseClient, userId: string, limit = 75,
       console.error("[places] model error", error instanceof Error ? error.message : String(error));
     }
     const places = parsePlaces(raw, new Set(batch.map((_, n) => String(n))));
+    if (places.size < batch.length) console.warn("[places] model skipped rows", batch.length - places.size);
+    // Rows the model skipped get one try each, alone (together they can overrun again every sync).
+    if (places.size < batch.length && batch.length > 1) await Promise.all(batch.filter((_, n) => !places.has(String(n))).map((m) => one([m])));
     const rows = batch.flatMap((m, n) => {
       const p = places.get(String(n));
       if (!p) return [];
@@ -156,6 +163,7 @@ export async function fillPlaces(db: SupabaseClient, userId: string, limit = 75,
       const { error } = await db.from("merchant_places").upsert(rows, { onConflict: "user_id,key" });
       if (error) console.error("[places] save failed", error.message);
     }
-  }
+  };
+  for (let i = 0; i < batches.length; i += PARALLEL) await Promise.all(batches.slice(i, i + PARALLEL).map(one));
   return { checked: todo.length, placed };
 }
