@@ -1,8 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { json, preflight } from "../_shared/sync/http.ts";
-import { createEbConsentClient } from "../_shared/enable-banking.ts";
-import { upsertBankAccount } from "../_shared/sync/run.ts";
+import { createEbClient, createEbConsentClient } from "../_shared/enable-banking.ts";
+import { fillLogos } from "../_shared/logos.ts";
+import { fillPlaces } from "../_shared/places.ts";
+import { classifyLabeler } from "../_shared/sync/label.ts";
+import { syncUser, upsertBankAccount } from "../_shared/sync/run.ts";
 
 // Consent renewal from the app's "Renew" banner. User JWT only.
 //   POST { connection_id }  -> { url }                         (open url: bank consent page)
@@ -109,6 +112,16 @@ Deno.serve(async (req: Request) => {
       for (const account of session.accounts) {
         await upsertBankAccount(db, userId, pending.connection_id, account);
       }
+      // Some banks (Revolut) give history older than 90 days only for a few minutes after the login:
+      // fetch from the start now, in the background, so the callback page answers at once.
+      const { error: resetError } = await db.from("bank_accounts").update({ last_booked_on: null })
+        .eq("user_id", userId).eq("connection_id", pending.connection_id);
+      if (resetError) throw new Error(`bank_accounts reset: ${resetError.message}`);
+      const warn = (what: string) => (e: unknown) => console.error(`bank-consent: ${what} failed`, e instanceof Error ? e.message : String(e));
+      EdgeRuntime.waitUntil((async () => {
+        await syncUser(db, await createEbClient(appId, privateKey), classifyLabeler, userId, "user", null);
+        await Promise.all([fillLogos(db, userId).catch(warn("logos")), fillPlaces(db, userId, 300).catch(warn("places"))]);
+      })().catch(warn("full sync")));
       return json({ connection_id: pending.connection_id, accounts: session.accounts.length });
     }
 

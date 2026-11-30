@@ -426,23 +426,27 @@ const loadCategoryFallbacks = async (db: SupabaseClient): Promise<{ other: strin
 };
 
 // Mirrors new bank rows into transactions, in date order (salary rows fire copy_previous_cycle_budgets).
-// Rows dated on or before the last manual entry stay ledger-only unless linked: the manual row is their mirror.
+// Rows dated within the manual history stay ledger-only unless linked: the manual row is their mirror.
+// Rows older than the first manual entry have no mirror, so they come in as settled history (nothing to review).
 const mirrorNewRows = async (
   db: SupabaseClient,
   userId: string,
   labeler: Labeler,
   accounts: Map<string, AccountRow & { bank: string }>,
 ): Promise<number> => {
-  const { data: lastManual, error } = await db
-    .from("transactions")
-    .select("occurred_on")
-    .eq("user_id", userId)
-    .eq("source", "manual")
-    .order("occurred_on", { ascending: false })
-    .limit(1)
-    .overrideTypes<{ occurred_on: string }[], { merge: false }>();
-  fail("cutoff select", error);
-  const cutoff = lastManual?.[0]?.occurred_on ?? null;
+  const manualEdge = async (ascending: boolean): Promise<string | null> => {
+    const { data, error } = await db
+      .from("transactions")
+      .select("occurred_on")
+      .eq("user_id", userId)
+      .eq("source", "manual")
+      .order("occurred_on", { ascending })
+      .limit(1)
+      .overrideTypes<{ occurred_on: string }[], { merge: false }>();
+    fail("cutoff select", error);
+    return data?.[0]?.occurred_on ?? null;
+  };
+  const [first, cutoff] = await Promise.all([manualEdge(true), manualEdge(false)]);
 
   const linked = await loadLinkedBankIds(db, userId);
   const rows = (await loadLiveBankRows(db, userId))
@@ -450,7 +454,7 @@ const mirrorNewRows = async (
       const date = effectiveDate(row);
       const account = accounts.get(row.account_id);
       if (!date || !account || linked.has(row.id) || row.amount_minor === 0) return [];
-      if (cutoff !== null && date <= cutoff) return [];
+      if (first !== null && cutoff !== null && date >= first && date <= cutoff) return [];
       // No rate for it: log it and leave it in the ledger, so the other rows still mirror.
       if (!(row.currency in DKK_PER)) {
         console.warn("[sync] row not mirrored: unsupported currency", { id: row.id, currency: row.currency });
@@ -517,7 +521,7 @@ const mirrorNewRows = async (
       reason: label?.reason ?? null,
       reason_source: label?.reason_source ?? null,
       confidence: label?.confidence ?? null,
-      needs_review: label?.needs_review ?? true,
+      needs_review: first !== null && date < first ? false : label?.needs_review ?? true,
       counterparty_person_id: label?.counterparty_person_id ?? null,
     };
   });
@@ -723,7 +727,8 @@ export const syncUser = async (
           const outcome = await syncAccount(db, eb, userId, account, psu, today);
           fetched += outcome.fetched;
           inserted += outcome.inserted;
-          if (account.last_synced_at === null) anyFirstSync = true;
+          // A first fetch (new account, or a re-link that asked for full history) pairs the manual history again.
+          if (account.last_booked_on === null) anyFirstSync = true;
         } catch (error) {
           const message = errorMessage(error);
           errors.push(message);
