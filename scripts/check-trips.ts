@@ -8,6 +8,7 @@ const cats = [
   { id: 'bills', name: 'Bills', parent_id: null }, { id: 'travel', name: 'Travel', parent_id: null },
   { id: 'tfood', name: 'Food', parent_id: 'travel' }, { id: 'tstay', name: 'Stay', parent_id: 'travel' },
   { id: 'ttrans', name: 'Transport', parent_id: 'travel' }, { id: 'rent', name: 'Rent', parent_id: null },
+  { id: 'trans', name: 'Transport', parent_id: null },
 ];
 assert.equal(travelCategoryFor(cats, 'groc'), 'tfood');
 assert.equal(travelCategoryFor(cats, 'bills'), null);
@@ -56,6 +57,9 @@ const summer = [
   // Bank rows in kroner at real Danish shops during the stay: someone at home, not the trip.
   row('h3', 'Supermarket shop', '2026-07-02', 'groc', { source: 'bank' }), row('h4', 'Dinner together', '2026-07-03', 'groc', { source: 'bank' }),
   row('h2', 'Rema 1000', '2026-07-07'),
+  // The way there and back, paid at home in kroner: fuel and the train the day before, airport parking the day after.
+  row('w1', 'Q8 Aarhus', '2026-06-23', 'trans', { mcc: '5542', source: 'bank' }), row('w2', 'DSB', '2026-06-23', 'trans', { mcc: '4112', source: 'bank' }),
+  row('w3', 'Apcoa', '2026-07-07', 'trans', { mcc: '7523', source: 'bank' }), row('w4', 'Taxa', '2026-07-07', 'trans', { trip_exclude: true }),
   // Paid abroad online, from home: never a stay.
   row('o1', 'Claude', '2026-10-26', 'groc', { currency_code: 'USD' }), row('o2', 'Claude', '2026-10-27', 'groc', { currency_code: 'USD' }), row('o3', 'Claude', '2026-10-28', 'groc', { currency_code: 'USD' }),
 ];
@@ -71,17 +75,20 @@ const stays = findStays(summer, sp, [], '2026-11-29', undefined, cats);
 assert.equal(stays.length, 1);
 const st = stays[0]!;
 assert.deepEqual([st.start_on, st.end_on, [...st.countries].sort()], ['2026-06-24', '2026-07-06', ['FR', 'IT', 'MC']]);
-// Home on the way out (Rema 1000, fuel), rent and transfers on 1 Jul stay out (and do not end the stay).
-assert.deepEqual(st.ids, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a13', 'a14', 'a15']);
+// Groceries at home on the way out (Rema 1000), rent and transfers on 1 Jul stay out (and do not end the stay);
+// the way there and back (fuel, train, tour the day before, airport parking the day after) counts without moving the dates.
+assert.deepEqual(st.ids, ['b3', 'w1', 'w2', 'a1', 'h0', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a13', 'a14', 'a15', 'w3']);
+assert.equal(st.count, 20);
 assert.equal(tripName(st.legs), 'Milan, Alassio & Monaco');
 assert.deepEqual(st.legs.map((l) => [l.country, l.city, l.from.slice(5), l.to.slice(5)]), [['IT', 'Milan', '06-24', '06-26'], ['FR', null, '06-28', '06-28'], ['IT', 'Alassio', '06-29', '07-03'], ['MC', 'Monaco', '07-05', '07-06']]);
-assert.deepEqual(st.booked, ['b1', 'b2', 'b3']);
+// Two days before is booked ahead, not the way there.
+assert.deepEqual(st.booked, ['b1', 'b2']);
 const summerTrip: TripRow = { ...trip, id: 'summer', name: 'Summer', country_iso: 'IT', start_on: '2026-06-24', end_on: '2026-07-06' };
-assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats), ['b1', 'b2', 'b3']);
+assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats), ['b1', 'b2']);
 // A booking goes to the first trip after it, not to a later one.
 const later: TripRow = { ...summerTrip, id: 'later', start_on: '2026-09-01', end_on: '2026-09-05' };
 assert.deepEqual(bookedFor(later, summer, sp, undefined, cats, [summerTrip, later]), []);
-assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats, [summerTrip, later]), ['b1', 'b2', 'b3']);
+assert.deepEqual(bookedFor(summerTrip, summer, sp, undefined, cats, [summerTrip, later]), ['b1', 'b2']);
 assert.equal(tripName([]), 'Trip abroad');
 assert.equal(tripName([{ country: 'IT', city: null, from: '2026-06-24', to: '2026-06-27' }, { country: 'FR', city: null, from: '2026-06-28', to: '2026-06-29' }]), 'Italy & France');
 // A saved trip covers it: nothing to suggest; a row linked by hand joins its trip whatever its date.
@@ -92,6 +99,9 @@ assert.equal(byId.get('b1')!.trip_id, 'summer');
 assert.equal(byId.get('a2')!.category_id, 'tfood');
 assert.equal(byId.get('n1')!.trip_id, undefined);
 assert.equal(byId.get('h1')!.trip_id, undefined);
+// A saved trip takes the way there and back too (moved to Travel), not groceries, not a row marked out, not two days before.
+assert.deepEqual(['w1', 'w2', 'h0', 'w3', 'b3'].map((id) => [byId.get(id)!.trip_id, byId.get(id)!.category_id]), [['summer', 'ttrans'], ['summer', 'ttrans'], ['summer', 'ttrans'], ['summer', 'ttrans'], ['summer', 'tfood']]);
+assert.deepEqual(['w4', 'b2', 'h2'].map((id) => byId.get(id)!.trip_id), [undefined, undefined, undefined]);
 assert.deepEqual(abroadNow(summer, sp, [], '2026-07-02', cats), { country: 'IT', since: '2026-06-30', count: 3 });
 assert.equal(abroadNow(summer, sp, [], '2026-10-28', cats), null);
 assert.equal(backHome({ ...summerTrip, end_on: null }, summer, sp, '2026-07-09', cats), '2026-07-06');

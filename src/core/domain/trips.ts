@@ -156,11 +156,12 @@ export function applyTrips<T extends TripTx>(rows: readonly T[], trips: readonly
   return rows.map((t) => {
     const linked = t.trip_id ? trips.find((x) => x.id === t.trip_id) : undefined
     if (!linked && (!isPurchase(t) || t.trip_exclude)) return t
-    const trip = linked ?? tripOn(trips, t.occurred_on, today)
+    const way = !linked && isWayBuy(t, cats) ? trips.find((x) => isEdge(t.occurred_on, x.start_on, x.end_on)) : undefined
+    const trip = linked ?? tripOn(trips, t.occurred_on, today) ?? way
     if (!trip) return t
     const w = where.get(t.id)
-    // Away: bought abroad (or, on a trip inside Denmark, at a known shop), already Travel (flights, hotels), or added by hand.
-    const away = Boolean(linked) || t.trip_include || isTravel(cats, t.category_id) || (isDomestic(trip) ? Boolean(w && w.sure !== 'none' && !w.online && w.lat !== null && w.lng !== null && kmFrom(HOME_AT, w.lat, w.lng) > 30) : isAway(w))
+    // Away: bought abroad (or, on a trip inside Denmark, at a known shop), already Travel (flights, hotels), the way there or back, or added by hand.
+    const away = Boolean(linked) || t.trip_include || isTravel(cats, t.category_id) || way?.id === trip.id || (isDomestic(trip) ? Boolean(w && w.sure !== 'none' && !w.online && w.lat !== null && w.lng !== null && kmFrom(HOME_AT, w.lat, w.lng) > 30) : isAway(w))
     if (!away) return t
     const travel = t.reason_source === 'you' ? null : travelOf(t.category_id)
     return travel ? { ...t, trip_id: trip.id, home_category_id: t.category_id, category_id: travel } : { ...t, trip_id: trip.id }
@@ -197,10 +198,15 @@ export function backHome(trip: TripRow, rows: readonly TripTx[], places: Readonl
 const TRAVEL_MCC = new Set(['4111', '4112', '4131', '4411', '4511', '4722', '7011', '7512'])
 const TRAVEL_NAME = /trainline|tren[it]?talia|ryanair|easyjet|wizz ?air|\bsas\b|norwegian|booking\.com|airbnb|get ?your ?guide|hotels\.com|kiwi\.com|expedia|flixbus|lufthansa|\bklm\b|vueling|hostelworld|airport|lufthavn|cph parking/i
 const isTravelBuy = (t: TripTx, cats?: readonly Cat[]): boolean => TRAVEL_NAME.test(t.name) || TRAVEL_MCC.has(t.mcc ?? '') || /^3\d{3}$/.test(t.mcc ?? '') || Boolean(cats && isTravel(cats, t.category_id))
+// Getting there and back: fuel, parking, taxi, tolls, or a Transport category (typed-in rows have no card code). Only on a trip's edge days, never months ahead.
+const WAY_MCC = new Set(['5541', '5542', '7523', '4121', '4784'])
+const isWayBuy = (t: TripTx, cats?: readonly Cat[]): boolean => isPurchase(t) && !isNeutral(t, cats) && (isTravelBuy(t, cats) || WAY_MCC.has(t.mcc ?? '') || Boolean(cats && /^transport$/i.test(parentName(cats, t.category_id))))
+/** The day before a trip, its first and last day, and the day after: a travel purchase at home then is the way there or back. */
+const isEdge = (on: string, start: string, end: string | null): boolean => on === addDays(start, -1) || on === start || (end !== null && (on === end || on === addDays(end, 1)))
 function booked(rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, start: string, countries: ReadonlySet<string>, cost: (t: TripTx) => number, cats: readonly Cat[] | undefined, others: readonly { start_on: string; end_on: string | null }[], tripId?: string): string[] {
   const from = addDays(start, -180)
   return rows.filter((t) => {
-    if (t.occurred_on < from || t.occurred_on >= start || (t.trip_id && t.trip_id !== tripId) || isNeutral(t, cats) || !isTravelBuy(t, cats) || cost(t) <= 0) return false
+    if (t.occurred_on < from || t.occurred_on >= addDays(start, -1) || (t.trip_id && t.trip_id !== tripId) || isNeutral(t, cats) || !isTravelBuy(t, cats) || cost(t) <= 0) return false
     // It belongs to the first trip or stay after it (or to the one it was bought on).
     if (others.some((x) => x.start_on < start && (x.start_on > t.occurred_on || t.occurred_on <= (x.end_on ?? start)))) return false
     // The place's own country (bought from home, so the row's DK says nothing): a trip country, unknown or online.
@@ -220,7 +226,7 @@ export function tripCountries(trip: TripRow, rows: readonly TripTx[], places: Re
   return [...sum].sort((a, b) => b[1] - a[1]).map(([c]) => c)
 }
 
-/** Purchases made before a trip that are about it: flights, trains, hotels, tours, airport parking, booked up to ~6 months ahead. Pass `trips` so a booking goes only to the first trip (or unsaved stay) after it. */
+/** Purchases made before a trip that are about it: flights, trains, hotels, tours, airport parking, booked up to ~6 months ahead (the day before belongs to the trip itself). Pass `trips` so a booking goes only to the first trip (or unsaved stay) after it. */
 export function bookedFor(trip: TripRow, rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, cost: (t: TripTx) => number = (t) => t.amount_minor, cats?: readonly Cat[], trips: readonly TripRow[] = []): string[] {
   const others = [...trips.filter((x) => x.id !== trip.id), ...findStays(rows, places, trips.length ? trips : [trip], '9999-12-31', cost, cats).filter((x) => x.end_on > x.start_on && x.countries.length)]
   return booked(rows, places, trip.start_on, new Set(tripCountries(trip, rows, places, trip.end_on ?? '9999-12-31', cost, cats)), cost, cats, others, trip.id)
@@ -259,9 +265,13 @@ export function findStays(rows: readonly TripTx[], places: ReadonlyMap<string, P
     for (const t of xs) { const c = where.get(t.id)!.country; if (c) spent.set(c, (spent.get(c) ?? 0) + cost(t)) }
     const countries = [...spent].sort((p, q) => q[1] - p[1]).map(([c]) => c)
     const start_on = xs[0]!.occurred_on, end_on = xs.at(-1)!.occurred_on
+    // The way there and back (fuel, train to the airport, parking) counts in the stay without moving its dates.
+    const way = free.filter((t) => !xs.includes(t) && !claimed.has(t.id) && !t.trip_exclude && isEdge(t.occurred_on, start_on, end_on) && isWayBuy(t, cats) && cost(t) > 0)
+    for (const t of way) claimed.add(t.id)
     const ahead = countries.length && end_on > start_on ? booked(rows, places, start_on, new Set(countries), cost, cats, trips).filter((id) => !claimed.has(id)) : []
     for (const id of ahead) claimed.add(id)
-    return [{ start_on, end_on, countries, legs, ids: xs.map((t) => t.id), booked: ahead, count: xs.length, minor: xs.reduce((s, t) => s + cost(t), 0) }]
+    const all = [...xs, ...way].sort((x, y) => x.occurred_on.localeCompare(y.occurred_on))
+    return [{ start_on, end_on, countries, legs, ids: all.map((t) => t.id), booked: ahead, count: all.length, minor: all.reduce((s, t) => s + cost(t), 0) }]
   }).reverse()
 }
 

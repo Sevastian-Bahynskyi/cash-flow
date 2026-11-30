@@ -116,9 +116,9 @@ type TxRow = {
   id: string; kind: string; amount_minor: number; occurred_on: string; name: string; category_id: string; shared: boolean;
   shared_participant: string | null; is_shared_topup: boolean; is_salary: boolean; currency_code: string;
   original_amount_minor: number; converted_amount_minor: number; fx_rate: number; bank_transaction_id: string | null;
-  source: string; status: string; movement: string | null; budget_effect_minor: number;
+  source: string; status: string; movement: string | null; budget_effect_minor: number; needs_review: boolean;
 };
-const TX_COLS = "id, kind, amount_minor, occurred_on, name, category_id, shared, shared_participant, is_shared_topup, is_salary, currency_code, original_amount_minor, converted_amount_minor, fx_rate, bank_transaction_id, source, status, movement, budget_effect_minor";
+const TX_COLS = "id, kind, amount_minor, occurred_on, name, category_id, shared, shared_participant, is_shared_topup, is_salary, currency_code, original_amount_minor, converted_amount_minor, fx_rate, bank_transaction_id, source, status, movement, budget_effect_minor, needs_review";
 const txs = async (userId: string): Promise<TxRow[]> =>
   must("txs", await db.from("transactions").select(TX_COLS).eq("user_id", userId).order("occurred_on").returns<TxRow[]>());
 
@@ -191,7 +191,7 @@ Deno.test({ name: "sync: a DKK card payment abroad keeps its currency (read from
   }
 }});
 
-Deno.test({ name: "link + cutoff: manual history links, labels untouched, older unlinked bank rows stay ledger-only", ...opts, fn: async () => {
+Deno.test({ name: "link + cutoff: manual history links, labels untouched, unlinked bank rows inside it stay ledger-only", ...opts, fn: async () => {
   const w = await world(["lunar"], "Lunar");
   try {
     const girlfriend = await systemCategory("Girlfriend");
@@ -219,7 +219,8 @@ Deno.test({ name: "link + cutoff: manual history links, labels untouched, older 
 
     const rows = await txs(w.userId);
     const mirrored = rows.filter((t) => t.source === "bank");
-    assert(mirrored.every((t) => t.occurred_on > "2026-11-06"), "no bank mirror on or before the cutoff");
+    assert(mirrored.every((t) => t.occurred_on < "2026-11-01" || t.occurred_on > "2026-11-06"), "no bank mirror inside the manual history");
+    assert(mirrored.filter((t) => t.occurred_on < "2026-11-01").every((t) => !t.needs_review), "history older than the manual rows needs no review");
     assertEquals(new Set(rows.map((t) => t.bank_transaction_id).filter(Boolean)).size, rows.filter((t) => t.bank_transaction_id).length);
     // second run: still no doubles
     await syncUser(db, w.eb, noLabels, w.userId, "cron", null);

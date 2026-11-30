@@ -51,7 +51,8 @@ function Accounts({ t }: { t: Tables }) {
         const accs = t.bank_accounts.filter((a) => a.connection_id === c.id);
         return (
           <View key={c.id} style={{ gap: 10 }}>
-            <Sec right={days < 30 ? <Btn kind="link" label={busy === c.id ? 'Opening…' : 'Renew access'} disabled={busy === c.id} onPress={() => void renew(c.id)} /> : undefined}>{c.aspsp_name}</Sec>
+            {/* Always offered: a fresh login also loads the bank's older history (some banks give it only right after a login). */}
+            <Sec right={<Btn kind="link" label={busy === c.id ? 'Opening…' : 'Renew access'} disabled={busy === c.id} onPress={() => void renew(c.id)} />}>{c.aspsp_name}</Sec>
             <List>{accs.map((a) => (
               <Row key={a.id} lead={<Disc icon={a.role === 'joint' ? 'shared' : a.role === 'savings' ? 'savings' : 'bank'} />} title={`${a.name ?? ROLE[a.role]}, ${a.currency}`}
                 meta={`${ROLE[a.role]}${a.last_error ? ', last sync failed' : a.last_synced_at ? `, synced ${dayLabel(a.last_synced_at.slice(0, 10)).toLowerCase()}` : ''}`}
