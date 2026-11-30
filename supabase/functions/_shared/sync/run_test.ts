@@ -7,7 +7,7 @@ import type { EbClient, EbTransaction, PsuHeaders } from "../enable-banking.ts";
 import { DUMPS, type EbDump, ebRow, loadDump, OWN_CARD_SUFFIXES, OWNER, PARTNER } from "../fixtures/world.ts";
 import { classify } from "../classify/engine.ts";
 import { loadContext } from "../classify/context.ts";
-import { type Labeler, syncUser } from "./run.ts";
+import { type AccountRow, type Labeler, mirrorNewRows, syncUser } from "./run.ts";
 
 const localEnv = async (): Promise<{ url: string; serviceKey: string }> => {
   let url = Deno.env.get("SUPABASE_URL");
@@ -225,6 +225,19 @@ Deno.test({ name: "link + cutoff: manual history links, labels untouched, unlink
     // second run: still no doubles
     await syncUser(db, w.eb, noLabels, w.userId, "cron", null);
     assertEquals((await txs(w.userId)).length, rows.length);
+
+    // Backfill: an unlinked row inside the manual history the owner chose to bring in mirrors once, settled.
+    const linked = new Set(rows.map((t) => t.bank_transaction_id));
+    const inside = must("bank rows", await db.from("bank_transactions").select("id, booking_date, amount_minor").eq("user_id", w.userId)
+      .gte("booking_date", "2026-11-01").lte("booking_date", "2026-11-06").neq("amount_minor", 0).returns<{ id: string }[]>())
+      .find((b) => !linked.has(b.id));
+    assert(inside, "fixture has an unlinked row inside the manual history");
+    const accounts = new Map(must("accounts", await db.from("bank_accounts").select("*").eq("user_id", w.userId).returns<AccountRow[]>())
+      .map((a) => [a.id, { ...a, bank: "lunar" }]));
+    assertEquals(await mirrorNewRows(db, w.userId, noLabels, accounts, new Set([inside.id])), 1);
+    const added = (await txs(w.userId)).find((t) => t.bank_transaction_id === inside.id);
+    assertEquals([added?.source, added?.needs_review], ["bank", false]);
+    assertEquals(await mirrorNewRows(db, w.userId, noLabels, accounts, new Set([inside.id])), 0, "no double");
   } finally {
     await w.cleanup();
   }

@@ -73,7 +73,7 @@ export type SyncRun = {
 
 type ConnectionRow = { id: string; session_id: string; aspsp_name: string };
 
-type AccountRow = {
+export type AccountRow = {
   id: string;
   connection_id: string;
   uid: string;
@@ -428,11 +428,13 @@ const loadCategoryFallbacks = async (db: SupabaseClient): Promise<{ other: strin
 // Mirrors new bank rows into transactions, in date order (salary rows fire copy_previous_cycle_budgets).
 // Rows dated within the manual history stay ledger-only unless linked: the manual row is their mirror.
 // Rows older than the first manual entry have no mirror, so they come in as settled history (nothing to review).
-const mirrorNewRows = async (
+// `backfill`: rows inside the manual history the owner chose to bring in (never logged by hand); also settled history.
+export const mirrorNewRows = async (
   db: SupabaseClient,
   userId: string,
   labeler: Labeler,
   accounts: Map<string, AccountRow & { bank: string }>,
+  backfill: ReadonlySet<string> = new Set(),
 ): Promise<number> => {
   const manualEdge = async (ascending: boolean): Promise<string | null> => {
     const { data, error } = await db
@@ -454,7 +456,7 @@ const mirrorNewRows = async (
       const date = effectiveDate(row);
       const account = accounts.get(row.account_id);
       if (!date || !account || linked.has(row.id) || row.amount_minor === 0) return [];
-      if (first !== null && cutoff !== null && date >= first && date <= cutoff) return [];
+      if (first !== null && cutoff !== null && date >= first && date <= cutoff && !backfill.has(row.id)) return [];
       // No rate for it: log it and leave it in the ledger, so the other rows still mirror.
       if (!(row.currency in DKK_PER)) {
         console.warn("[sync] row not mirrored: unsupported currency", { id: row.id, currency: row.currency });
@@ -521,7 +523,7 @@ const mirrorNewRows = async (
       reason: label?.reason ?? null,
       reason_source: label?.reason_source ?? null,
       confidence: label?.confidence ?? null,
-      needs_review: first !== null && date < first ? false : label?.needs_review ?? true,
+      needs_review: (first !== null && date < first) || backfill.has(row.id) ? false : label?.needs_review ?? true,
       counterparty_person_id: label?.counterparty_person_id ?? null,
     };
   });
