@@ -52,6 +52,7 @@ const merchantAliases = [
   { canonical: "claude", patterns: [/\bclaude\b/] },
   { canonical: "coop 365", patterns: [/\bcoop ?365\b/, /\bcoop365discount\b/] },
   { canonical: "dazn", patterns: [/\bdazn\b/] },
+  { canonical: "disneyland", patterns: [/\bdisneyland\b/, /\beuro disney\b/, /\bdisney all access\b/] },
   { canonical: "disney", patterns: [/\bdisney\b/] },
   { canonical: "dsb", patterns: [/\bdsb\b/] },
   { canonical: "easy park", patterns: [/\beasy ?park\b/] },
@@ -104,6 +105,8 @@ const stripPaymentRails = (value: string): string =>
   value
     .replace(/\bmobile\s*pay\b/gi, " ")
     .replace(/\bmob\.?\s*pay\b/gi, " ")
+    .replace(/\bapple\s*pay\b/gi, " ")
+    .replace(/\bgoogle\s*pay\b/gi, " ")
     .replace(/\bmp\b/gi, " ");
 
 const stripBankNoise = (value: string): string =>

@@ -231,6 +231,41 @@ Deno.test("owner labels: majority >= 0.7 of >= 2 rows, never Girlfriend", () => 
   assertEquals([...got.keys()], ["a"]);
 });
 
+Deno.test("owner labels: hand-labelled Apple Pay top-ups never make Apple bills money moved", () => {
+  // The owner's history: 21 "Apple pay" top-ups as Transfer, 2 Apple bills as Bills.
+  const manual = [...Array(21).fill({ name: "Apple pay", cat: "Transfer" }), ...Array(2).fill({ name: "Apple - APPLE.COM/BILL", cat: "Bills" })];
+  const ownerLabels = deriveOwnerLabels(manual.map((r) => ({ merchant_key: merchantKey(r.name), category_id: id(r.cat) })), categories);
+  assertEquals(ownerLabels.get("apple")?.category_id, id("Bills"));
+  assertEquals(merchantKey("Apple Pay Top-Up by *1234") === "apple", false);
+  const bill = { ...lunarRow("bill", -17900, "APPLE.COM/BILL"), mcc: "5818" };
+  const l = labelOf(classify(ctx({ ownerLabels }), [bill]), bill);
+  assertEquals([l.movement, l.category_id], ["spend", id("Bills")]);
+  // Transfers labels never win, yet still outvote a few others (Revolut: own moves plus a fee or two).
+  const votes = (cats: string[]) => deriveOwnerLabels(cats.map((c) => ({ merchant_key: "revolut", category_id: id(c) })), categories);
+  assertEquals(votes(["Transfer", "Transfer"]).size, 0);
+  assertEquals(votes(["Transfer", "Transfer", "Transfer", "Bills", "Bills", "Bills"]).size, 0);
+});
+
+Deno.test("rules and memory: money in under a Transfers category is a person, not a shop refund", () => {
+  const memory = [{ normalized_merchant: "ivan grig", kind: "expense" as const, category_id: id("MobilePay"), canonical_merchant: "Ivan Grig", support_ratio: 1 }];
+  const t = { ...lunarRow("in", 6500, "MobilePay Ivan Grig MobilePay Ivan Grig") };
+  const l = labelOf(classify(ctx({ memory }), [t]), t);
+  assertEquals([l.movement, l.category_id], ["person", id("MobilePay")]);
+});
+
+Deno.test("a bare MobilePay row says the bank gave no name", () => {
+  const t = { ...lunarRow("mp", -20000, "MobilePay"), mcc: "4829" };
+  assertEquals(labelOf(classify(ctx(), [t]), t).reason, "Money to someone (the bank gave no name)");
+});
+
+Deno.test("Disneyland Paris is its own merchant, not the Disney subscription", () => {
+  for (const raw of ["EURO DISNEY ASSOCIES", "Disneyland", "DISNEY ALL ACCESS"]) assertEquals(merchantKey(raw), "disneyland", raw);
+  assertEquals(merchantKey("Disney Plus"), "disney");
+  const rules = [{ pattern: "disney", kind: "expense" as const, category_id: id("Bills"), canonical_merchant: "Disney", is_blocked: false }];
+  const t = lunarRow("dl", -18704, "Euro Disney Associes");
+  assertEquals(labelOf(classify(ctx({ rules }), [t]), t).category_id, id("Entertainment"));
+});
+
 Deno.test("no personal facts in the engine: names and cards come only from ctx", async () => {
   const txs = await allTxs();
   const labels = classify(ctx({ people: [], ownCardSuffixes: [] }), txs);

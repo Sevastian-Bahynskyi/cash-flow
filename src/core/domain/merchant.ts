@@ -54,6 +54,7 @@ const merchantAliases: readonly MerchantAliasDefinition[] = [
   { canonical: 'circle k', patterns: [/\bcircle k\b/] },
   { canonical: 'coop 365', patterns: [/\bcoop ?365\b/, /\bcoop365discount\b/] },
   { canonical: 'dazn', patterns: [/\bdazn\b/] },
+  { canonical: 'disneyland', patterns: [/\bdisneyland\b/, /\beuro disney\b/, /\bdisney all access\b/] },
   { canonical: 'disney', patterns: [/\bdisney\b/] },
   { canonical: 'dsb', patterns: [/\bdsb\b/] },
   { canonical: 'easy park', patterns: [/\beasy ?park\b/] },

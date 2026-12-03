@@ -2105,6 +2105,15 @@
    "clean_name": "Circle K",
    "confidence": 0.95,
    "reason": "Fuel station Risskov"
+  },
+  {
+   "key": "disneyland",
+   "class": "merchant",
+   "category": "Entertainment",
+   "parent": null,
+   "clean_name": "Disneyland Paris",
+   "confidence": 0.9,
+   "reason": "Disneyland Paris park, tickets and passes"
   }
  ],
  "patterns": [
