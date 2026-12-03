@@ -164,7 +164,8 @@ export const parseAuditSuggestion = (suggested: string): { name: string; parent:
   return { name, parent: parts.length > 1 ? parts[0] ?? null : null };
 };
 
-/** Your majority category per merchant from your hand-entered rows. Girlfriend labels are context, never a merchant fact. */
+/** Your majority category per merchant from your hand-entered rows. Girlfriend labels are context, never a merchant fact;
+ * Transfers labels ("Apple pay" top-ups) still count against the others but never win: money moves are the transfer and people rungs' job. */
 export const deriveOwnerLabels = (
   rows: readonly { merchant_key: string; category_id: string }[],
   categories: readonly CategoryRef[],
@@ -177,6 +178,7 @@ export const deriveOwnerLabels = (
     counts.set(r.merchant_key, byCat);
   }
   const girlfriend = new Set(categories.filter((c) => c.name.trim().toLowerCase() === GIRLFRIEND).map((c) => c.id));
+  const isMove = (id: string): boolean => movementFor(categories, id, -1) !== "spend";
   const out = new Map<string, OwnerLabel>();
   for (const [key, byCat] of counts) {
     let best: [string, number] | null = null;
@@ -185,7 +187,7 @@ export const deriveOwnerLabels = (
       total += n;
       if (!best || n > best[1]) best = [cat, n];
     }
-    if (!best || total < 2 || best[1] / total < 0.7 || girlfriend.has(best[0])) continue;
+    if (!best || total < 2 || best[1] / total < 0.7 || girlfriend.has(best[0]) || isMove(best[0])) continue;
     out.set(key, { category_id: best[0], n: best[1], total });
   }
   return out;
@@ -352,7 +354,8 @@ export function classify(ctx: Ctx, txs: BankTx[]): Map<string, Label> {
     const person = refundLike ? null : personOf(n) ?? personOf(nr) ?? null;
     if (person || (!refundLike && t.mcc === "4829")) {
       const dir = t.amount_minor < 0 ? "to" : "from";
-      const who = person ? titleCase(person.name.toLowerCase()) : titleCase(n);
+      // A bare "MobilePay" row names no one.
+      const who = person ? titleCase(person.name.toLowerCase()) : titleCase(n) || "someone (the bank gave no name)";
       if (person?.kind === "ignore") return { category_id: mobilePayId, movement: "ignore", confidence: 0.9, reason_source: "person", person, name: who, reason: `Money ${dir} ${who}: set to ignore` };
       if (person?.kind === "self") return { category_id: transferId, movement: "moved", confidence: 0.95, reason_source: "person", person, name: "Own transfer", reason: "Between your own accounts" };
       if (person?.kind === "family") {
@@ -380,14 +383,14 @@ export function classify(ctx: Ctx, txs: BankTx[]): Map<string, Label> {
     for (const k of keys) {
       const r = pickByKind(rulesByKey.get(k) ?? [], kind);
       const id = r ? fixed(k, r.category_id) : undefined;
-      if (r && id) return { category_id: id, movement: "spend", merchant: true, confidence: 0.9, reason_source: "rule", name: r.canonical_merchant, reason: `Your rule: ${titleCase(r.canonical_merchant || k)}` };
+      if (r && id) return { category_id: id, movement: "spend", merchant: isShop(id), confidence: 0.9, reason_source: "rule", name: r.canonical_merchant, reason: `Your rule: ${titleCase(r.canonical_merchant || k)}` };
     }
     for (const k of keys) {
       const m = pickByKind(memByKey.get(k) ?? [], kind);
       const id = m ? fixed(k, m.category_id) : undefined;
       if (m && id) {
         return {
-          category_id: id, movement: "spend", merchant: true, confidence: Math.min(0.95, m.support_ratio ?? 0.8), reason_source: "memory", name: m.canonical_merchant,
+          category_id: id, movement: "spend", merchant: isShop(id), confidence: Math.min(0.95, m.support_ratio ?? 0.8), reason_source: "memory", name: m.canonical_merchant,
           reason: `Seen before as ${titleCase(m.canonical_merchant || k)}`,
         };
       }
