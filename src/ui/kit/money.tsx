@@ -108,7 +108,7 @@ export function DayList({ rows, m, onOpen, categoryId, scope }: { rows: Transact
   return (
     <>{days.map(({ d, items, personal, tot }) => (
       <View key={d} style={{ gap: 8, marginTop: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
           <T k="strong" style={{ fontSize: 14, color: d === today ? C.ink : C.ink2 }}>{dayLabel(d)}</T>
           {tot > 0 ? <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.track }}><View style={{ width: `${Math.min(100, (100 * tot) / top)}%`, height: 4, borderRadius: 2, backgroundColor: C.ink3 }} /></View> : <View style={{ flex: 1 }} />}
           {tot ? <T k="num" style={{ fontSize: 14, color: C.ink2 }}>{personal ? 'Yours ' : ''}{kr(tot)}</T> : null}

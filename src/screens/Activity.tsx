@@ -110,12 +110,12 @@ function Transactions({ m }: { m: Model }) {
   const visible = groups.slice(0, q.trim() || catParam ? shown + 2 : shown);
   const total = scoped.reduce((a, t) => a + listSpend(m, t, catParam, scope), 0);
   const catName = catParam === 'uncategorized' ? 'Uncategorized' : catParam ? m.byId.get(catParam)?.name : null;
-  const overview = !drillDown && !searchOpen;
+  const overview = !drillDown && !searchOpen && filter === 'all';
   const inboxShown = overview && m.inbox.length > 0;
   const cycle = m.cycles.find((item) => item.id === params.cycle) ?? m.current;
   const heading = from
     ? (until ? `${shortDate(from)} – ${shortDate(addDays(until, -1))}` : `Since ${shortDate(from)}`)
-    : drillDown || q.trim() ? 'All time'
+    : drillDown || q.trim() || filter !== 'all' ? 'All time'
     : cycle ? `${cycle.name} cycle, ${shortDate(cycle.startOn)} – ${shortDate(cycle.endInclusive)}` : undefined;
 
   const count = <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 4 }}><T k="note">{scoped.length} {scoped.length === 1 ? 'transaction' : 'transactions'}</T><T k="note">{scope === 'shared' ? 'Shared spending' : 'Your spending'} {kr(total)}</T></View>;
@@ -125,7 +125,7 @@ function Transactions({ m }: { m: Model }) {
       <Header title={catName ?? (pushedShared && filter === 'shared' ? `With ${PARTNER}` : 'Activity')} back={drillDown} sub={heading}
         right={<IconBtn name={searchOpen ? 'close' : 'search'} label={searchOpen ? 'Close search' : 'Search'} onPress={() => { setSearchOpen((s) => !s); if (searchOpen) setQ(''); }} />} />
     }>
-      {overview ? <SyncLine /> : null}
+      {!drillDown && !searchOpen ? <SyncLine /> : null}
       {searchOpen ? (
         <Animated.View entering={SEARCH_IN} exiting={SEARCH_OUT} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 14 }}>
           <Icon name="search" size={18} color={C.ink3} />
@@ -146,7 +146,7 @@ function Transactions({ m }: { m: Model }) {
         : from ? <DayList rows={scoped} m={m} onOpen={open} categoryId={catParam} scope={scope} />
         : visible.map((g, i) => (
           <View key={g.key}>
-            {i > 0 || q.trim() || drillDown ? <Sec>{g.title}</Sec> : null}
+            {i > 0 || q.trim() || drillDown || filter !== 'all' ? <Sec>{g.title}</Sec> : null}
             {g.rows.length ? <DayList rows={g.rows} m={m} onOpen={open} categoryId={catParam} scope={scope} /> : <Panel><Empty title="Nothing yet this cycle" /></Panel>}
           </View>
         ))}
