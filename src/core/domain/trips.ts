@@ -181,13 +181,18 @@ export function earlyTripFor(t: TripTx, trips: readonly TripRow[], places: Reado
   if (t.trip_id || t.trip_exclude) return
   const on = t.occurred_on
   let next: TripRow | undefined
+  let destination: string | undefined
   for (const trip of trips) {
     if (covers(trip, on, on)) return
-    if (trip.start_on > on && (!next || trip.start_on < next.start_on)) next = trip
+    if (trip.start_on <= on || isDomestic(trip) || (next && trip.start_on >= next.start_on) || daysApart(on, trip.start_on) > 14) continue
+    if (!destination) {
+      const { w } = evidence(t, places, cats)
+      if (!isAway(w) || !w.country) return
+      destination = w.country
+    }
+    if (trip.country_iso === destination) next = trip
   }
-  if (!next || isDomestic(next) || daysApart(on, next.start_on) > 14) return
-  const { w } = evidence(t, places, cats)
-  return isAway(w) && w.country === next.country_iso ? next : undefined
+  return next
 }
 
 /** Two recent purchases in the same country, outside saved trips. */
@@ -254,7 +259,10 @@ export function bookedFor(trip: TripRow, rows: readonly TripTx[], places: Readon
   const saved = trips.length ? trips : [trip]
   const others = [...saved.filter((x) => x.id !== trip.id), ...findStays(rows, places, saved, '9999-12-31', cost, cats).filter((x) => x.end_on > x.start_on && x.countries.length)]
   const bookings = new Set(booked(rows, places, trip.start_on, new Set(tripCountries(trip, rows, places, trip.end_on ?? '9999-12-31', cost, cats)), cost, cats, others))
-  return rows.filter((t) => !t.trip_id && (bookings.has(t.id) || (earlyTripFor(t, saved, places, cats)?.id === trip.id && cost(t) > 0))).map((t) => t.id)
+  return rows.filter((t) => {
+    const match = earlyTripFor(t, saved, places, cats)
+    return match ? match.id === trip.id && cost(t) > 0 : bookings.has(t.id)
+  }).map((t) => t.id)
 }
 
 export type Leg = { country: string; city: string | null; from: string; to: string }

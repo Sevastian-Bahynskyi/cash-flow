@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Model } from '@/core/data/model';
-import { backHome, bookedFor, findStays, isDomestic, tripName, type Stay, type TripRow } from '@/core/domain/trips';
+import { backHome, bookedFor, earlyTripFor, findStays, isDomestic, tripName, type Stay, type TripRow } from '@/core/domain/trips';
 import { addDays, daysBetween, kr, shortDate } from '@/core/fmt';
 import { C } from '@/ui/kit/theme';
 import { Btn, Disc, Empty, Header, Icon, IconBtn, List, Panel, Row, Screen, Sec, T } from '@/ui/kit/ui';
@@ -133,14 +133,27 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
   const { route } = placesOf(m, trip, rows);
   const suggestions = new Set(bookedFor(trip, m.tx, m.places, costFor(m), m.cats, m.t.trips));
   const booked = m.tx.filter((r) => suggestions.has(r.id)).reverse();
+  const matches = booked.filter((r) => earlyTripFor(r, m.t.trips, m.places, m.cats)?.id === trip.id);
+  const other = booked.filter((r) => !matches.includes(r));
   const endOn = rows.filter((r) => r.occurred_on >= trip.start_on).at(-1)?.occurred_on ?? m.today;
   // the day of the last purchase abroad, once purchases at home follow it
   const home = backHome(trip, m.tx, m.places, m.today, m.cats);
   const end = home ?? endOn;
+  const review = (items: typeof booked): React.JSX.Element => (
+    <List>{items.map((r) => (
+      <View key={r.id}>
+        <TxRow t={r} m={m} onOpen={open} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingBottom: 12 }}>
+          <T k="meta">{shortDate(r.occurred_on)}</T>
+          <Btn kind="ghost" icon="add" label="Add to trip" accessibilityLabel={`Add ${r.name} to ${trip.name}`} disabled={trips.busy} onPress={() => void trips.link(r.id, trip.id, `Added to ${trip.name}`).then(trips.say)} />
+        </View>
+      </View>
+    ))}</List>
+  );
   const remove = async (): Promise<void> => { const e = await trips.remove(trip.id); if (e) trips.say(e); else router.back(); };
   return (
     <Screen header={<Header back wrapTitle title={trip.name} sub={`${route} · ${dates(trip.start_on, trip.end_on)}`} />}>
-      <SheetHero amount={kr(total, true)} line={line} />
+      {ahead > 0 && !rows.length ? <SheetHero amount={line} /> : <SheetHero amount={kr(total, true)} line={line} />}
       <Bar parts={parts} height={8} />
       <Daily m={m} rows={rows} from={trip.start_on} days={Math.min(days, Math.max(1, daysBetween(trip.start_on, m.today) + 1))} />
       {parts.length ? (
@@ -155,17 +168,11 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
         : <Panel><Empty title="No purchases yet" sub={isDomestic(trip) ? 'Shops more than 30 km from Aarhus, from the start date, show up here.' : 'Purchases outside Denmark from the start date show up here.'} /></Panel>}
       {booked.length ? (
         <>
-          <Sec>Before the trip</Sec>
+          <Sec>{matches.length ? 'Before the trip' : 'Possible bookings'}</Sec>
           <T k="note">Add purchases to the total without changing your dates.</T>
-          <List>{booked.map((r) => (
-            <View key={r.id}>
-              <TxRow t={r} m={m} onOpen={open} />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingBottom: 12 }}>
-                <T k="meta">{shortDate(r.occurred_on)}</T>
-                <Btn kind="ghost" icon="add" label="Add to trip" accessibilityLabel={`Add ${r.name} to ${trip.name}`} disabled={trips.busy} onPress={() => void trips.link(r.id, trip.id, `Added to ${trip.name}`).then(trips.say)} />
-              </View>
-            </View>
-          ))}</List>
+          {matches.length ? review(matches) : null}
+          {matches.length && other.length ? <Sec>Other possible bookings</Sec> : null}
+          {other.length ? review(other) : null}
         </>
       ) : null}
       <Sec>Trip</Sec>

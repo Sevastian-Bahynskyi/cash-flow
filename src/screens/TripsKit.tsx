@@ -63,7 +63,7 @@ export const routeOf = (legs: readonly Leg[]): string => [...new Set(legs.map((l
 export const countriesOf = (legs: readonly Leg[]): string[] => [...new Set(legs.map((l) => l.country))];
 /** A saved trip's route and flags: from its purchases abroad, else the country it was saved with. */
 export function placesOf(m: Model, trip: TripRow, rows: readonly Tx[]): { route: string; countries: string[] } {
-  const legs = legsOf(m, rows);
+  const legs = legsOf(m, rows.filter((r) => r.occurred_on >= trip.start_on));
   if (legs.length) return { route: routeOf(legs), countries: countriesOf(legs) };
   const home = !trip.country_iso || trip.country_iso === HOME;
   return { route: home ? 'Inside Denmark' : countryName(trip.country_iso), countries: home ? [] : [trip.country_iso as string] };
@@ -204,10 +204,16 @@ export function TripNow({ m, activity = false }: { m: Model; activity?: boolean 
   }
   if (!away) {
     if (!activity) return null;
-    const next = m.t.trips.filter((x) => x.start_on > m.today).sort((a, b) => a.start_on.localeCompare(b.start_on))[0];
-    if (!next || daysBetween(m.today, next.start_on) > 14) return null;
-    const count = m.tx.filter((r) => earlyTripFor(r, m.t.trips, m.places, m.cats)?.id === next.id && m.mine(r) > 0).length;
-    if (!count) return null;
+    const upcoming = m.t.trips.filter((x) => x.start_on > m.today).sort((a, b) => a.start_on.localeCompare(b.start_on));
+    if (!upcoming.length) return null;
+    const counts = new Map<string, number>();
+    for (const r of m.tx) {
+      const match = earlyTripFor(r, m.t.trips, m.places, m.cats);
+      if (match && match.start_on > m.today && m.mine(r) > 0) counts.set(match.id, (counts.get(match.id) ?? 0) + 1);
+    }
+    const next = upcoming.find((x) => counts.has(x.id));
+    if (!next) return null;
+    const count = counts.get(next.id);
     return (
       <Panel>
         <Row lead={<FlagDisc iso={next.country_iso} />} title={next.name}
