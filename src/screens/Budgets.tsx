@@ -125,12 +125,12 @@ function CycleDays({ m, c }: { m: Model; c: Cycle }) {
   if (c.id !== m.current?.id) return null;
   const days = daysBetween(c.startOn, c.endInclusive) + 1;
   const day = Math.min(days, daysBetween(c.startOn, m.today) + 1);
-  const left = days - day;
+  const left = m.daysLeft;
   return (
     <View style={{ paddingHorizontal: 4, gap: 2 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8 }}>
         <T k="note">Day {day} of {days}</T>
-        <T k="note">{left ? `${left} ${left === 1 ? 'day' : 'days'} to payday` : 'Payday tomorrow'}</T>
+        <T k="note">{left === 1 ? 'Payday tomorrow' : `${left} days to payday`}</T>
       </View>
       {/* share 1 keeps the days bar out of the ahead colour */}
       <Meter spent={day} amount={days} share={1} height={4} color={C.ink3} />

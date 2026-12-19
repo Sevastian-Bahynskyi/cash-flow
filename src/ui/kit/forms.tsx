@@ -42,7 +42,7 @@ export function Toggle({ on, onChange, label, sub }: { on: boolean; onChange: (v
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
       <View style={{ flex: 1 }}><T k="strong">{label}</T>{sub ? <T k="meta">{sub}</T> : null}</View>
-      <Switch value={on} onValueChange={(v) => { tap(); onChange(v); }} trackColor={{ true: C.ink, false: C.surface3 }} thumbColor={on ? C.bg : C.ink2} />
+      <Switch accessibilityLabel={label} value={on} onValueChange={(v) => { tap(); onChange(v); }} trackColor={{ true: C.ink, false: C.surface3 }} thumbColor={on ? C.bg : C.ink2} />
     </View>
   );
 }

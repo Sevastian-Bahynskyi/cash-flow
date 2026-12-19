@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -26,7 +26,8 @@ const clamp = (v: number): number => { 'worklet'; return Math.min(1, Math.max(0,
 export function PayCard({ card, index, w, onSave, startFlipped }: {
   card: PaymentCardRow; index: number; w: number; onSave: (owner: Owner, label: string | null) => Promise<boolean>; startFlipped?: boolean;
 }) {
-  const h = Math.round(w / 1.586);
+  const { fontScale } = useWindowDimensions();
+  const h = Math.max(Math.round(w / 1.586), fontScale > 1.3 ? 300 : 218);
   const reduce = useReducedMotion();
   const [flipped, setFlipped] = useState(!!startFlipped);
   const [owner, setOwner] = useState<Owner>(card.owner ?? 'me');
@@ -101,7 +102,7 @@ export function PayCard({ card, index, w, onSave, startFlipped }: {
     <Animated.View style={enterSt}>
       <GestureDetector gesture={Gesture.Simultaneous(pan, press)}>
         <Animated.View style={[{ width: w, height: h }, tiltSt]}>
-          <Animated.View style={[st.face, frontSt]} pointerEvents={flipped ? 'none' : 'auto'}
+          <Animated.View style={[st.face, frontSt]} accessibilityElementsHidden={flipped} pointerEvents={flipped ? 'none' : 'auto'}
             accessible accessibilityRole="button" accessibilityLabel={`Card ending ${card.suffix}, ${bank}, ${whose}`} accessibilityHint="Opens the card to say whose it is" onAccessibilityTap={() => turn(true)}>
             <Aura moods={PALETTE} position={mood} style={StyleSheet.absoluteFill}>
               <Group opacity={spotOp} blendMode="screen">
@@ -115,10 +116,9 @@ export function PayCard({ card, index, w, onSave, startFlipped }: {
             </Aura>
             <View style={st.edge} pointerEvents="none" />
             <View style={st.row}>
-              <Text style={[st.bank, { color: ink }]} numberOfLines={1}>{bank}</Text>
+              <Text maxFontSizeMultiplier={1.4} style={[st.bank, { color: ink }]} numberOfLines={1}>{bank}</Text>
               <View style={[st.badge, { backgroundColor: pill }]}>
-                {card.owner ? null : <View style={st.dot} />}
-                <Text style={[st.badgeText, { color: ink }]}>{whose}</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[st.badgeText, { color: ink }]}>{whose}</Text>
               </View>
             </View>
             <View style={[st.row, { justifyContent: 'flex-start', gap: 12 }]}>
@@ -127,18 +127,18 @@ export function PayCard({ card, index, w, onSave, startFlipped }: {
             </View>
             <View style={[st.row, { alignItems: 'flex-end' }]}>
               <View style={{ flexShrink: 1 }}>
-                <Text style={[st.small, { color: soft }]} numberOfLines={1}>{card.owner ? card.label ?? `${card.seen_count} ${card.seen_count === 1 ? 'payment' : 'payments'}` : 'Whose is this? Tap to say'}</Text>
-                <Text style={[st.num, { color: ink }]}><Text style={[st.dots, { color: soft }]}>••••  </Text>{card.suffix}</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[st.small, { color: soft }]} numberOfLines={1}>{card.owner ? card.label ?? `${card.seen_count} ${card.seen_count === 1 ? 'payment' : 'payments'}` : 'Whose is this? Tap to say'}</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[st.num, { color: ink }]}><Text maxFontSizeMultiplier={1.4} style={[st.dots, { color: soft }]}>••••  </Text>{card.suffix}</Text>
               </View>
-              {card.owner && card.label ? <Text style={[st.small, { color: soft }]}>{card.seen_count}×</Text> : null}
+              {card.owner && card.label ? <Text maxFontSizeMultiplier={1.4} style={[st.small, { color: soft }]}>{card.seen_count}×</Text> : null}
             </View>
           </Animated.View>
 
-          <Animated.View style={[st.face, st.back, backSt]} pointerEvents={flipped ? 'auto' : 'none'}>
+          <Animated.View style={[st.face, st.back, backSt]} accessibilityElementsHidden={!flipped} pointerEvents={flipped ? 'auto' : 'none'}>
             <View style={st.edge} pointerEvents="none" />
             <View style={st.stripe} />
             <View style={st.backBody}>
-              <Text style={[st.small, { color: C.ink3 }]}>Whose is {bank} •••• {card.suffix}?</Text>
+              <Text maxFontSizeMultiplier={1.4} style={[st.small, { color: C.ink3 }]}>Whose is {bank} •••• {card.suffix}?</Text>
               <View style={[st.row, { alignItems: 'center' }]}>
                 <Seg value={owner} onChange={setOwner} options={[['me', 'Mine'], ['partner', `${PARTNER}’s`]]} />
                 <Pressable onPress={() => turn(false)} hitSlop={10} style={st.close} accessibilityRole="button" accessibilityLabel="Close">
@@ -146,7 +146,7 @@ export function PayCard({ card, index, w, onSave, startFlipped }: {
                 </Pressable>
               </View>
               <View style={[st.row, { gap: 8 }]}>
-                <TextInput value={label} onChangeText={setLabel} placeholder={`Nickname for •••• ${card.suffix}`} placeholderTextColor={C.ink3} maxLength={24}
+                <TextInput accessibilityLabel="Card nickname" value={label} onChangeText={setLabel} placeholder={`Nickname for •••• ${card.suffix}`} placeholderTextColor={C.ink3} maxLength={24}
                   returnKeyType="done" onSubmitEditing={() => void save()} style={st.input} />
                 <Btn label="Save" busy={busy} onPress={() => void save()} />
               </View>
@@ -179,7 +179,6 @@ const st = StyleSheet.create({
   bank: { fontFamily: F.title, fontSize: 22, flexShrink: 1 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
   badgeText: { fontFamily: F.strong, fontSize: 13 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.ahead },
   small: { fontFamily: F.label, fontSize: 13, marginBottom: 2 },
   num: { fontFamily: F.num, fontSize: 30, letterSpacing: 1.5, fontVariant: ['tabular-nums'] },
   dots: { fontSize: 18, letterSpacing: 3 },
@@ -188,6 +187,6 @@ const st = StyleSheet.create({
   core: { position: 'absolute', left: '30%', right: '30%', top: '24%', bottom: '24%', borderRadius: 4, borderWidth: 1, borderColor: 'rgba(84,62,22,0.38)', backgroundColor: '#D9C27F' },
   stripe: { height: 30, marginTop: 16, backgroundColor: '#050506' },
   backBody: { flex: 1, padding: 14, justifyContent: 'space-evenly' },
-  close: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.surface3, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.surface3, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, fontFamily: F.body, fontSize: 16, color: C.ink, backgroundColor: C.surface2, borderRadius: 14, paddingHorizontal: 14, minHeight: 48 },
 });

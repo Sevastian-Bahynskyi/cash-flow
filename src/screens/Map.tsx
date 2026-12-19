@@ -56,7 +56,10 @@ function SpendingMap({ m }: { m: Model }) {
     ];
   }, [m, months, tomorrow]);
   const trips = useMemo(() => [...m.t.trips].sort((a, b) => b.start_on.localeCompare(a.start_on)), [m.t.trips]);
-  const tripWin = (tr: TripRow): Win => ({ from: tr.start_on, toEx: addDays(tr.end_on ?? m.today, 1), label: `${tr.name}, ${range(tr.start_on, tr.end_on ?? m.today)}`, pick: tr.id });
+  const tripWin = (tr: TripRow): Win => {
+    const end = tr.end_on ?? (tr.start_on > m.today ? tr.start_on : m.today);
+    return { from: tr.start_on, toEx: addDays(end, 1), label: `${tr.name}, ${end === tr.start_on ? shortDate(end) : range(tr.start_on, end)}`, pick: tr.id };
+  };
 
   const [win, setWin] = useState<Win>(() => {
     // opened for a period (Where it went passes the one it shows): `until` is exclusive, like /spending-transactions
@@ -69,7 +72,9 @@ function SpendingMap({ m }: { m: Model }) {
     }
     return quick.find((q) => q.pick === 'cycle') ?? quick[0]!;
   });
-  const inWin = useMemo(() => pts.filter((p) => p.on >= win.from && p.on < win.toEx), [pts, win]);
+  const inWindow = useCallback((p: { id: string; on: string }, w: Win): boolean =>
+    (p.on >= w.from && p.on < w.toEx) || rows.get(p.id)?.trip_id === w.pick, [rows]);
+  const inWin = useMemo(() => pts.filter((p) => inWindow(p, win)), [pts, win, inWindow]);
   const [cam, setCam] = useState<Cam>(() => fitRegion(inWin.length ? inWin : pts, width, height - top - bottom, LOGO));
   const [initial] = useState(cam);
   const glows = useMemo(() => clusters(inWin, cam, width, height), [inWin, cam, width, height]);
@@ -79,7 +84,7 @@ function SpendingMap({ m }: { m: Model }) {
   }, [width, height, top, bottom, reduce]);
   const choose = (w: Win): void => {
     setWin(w);
-    const ps = pts.filter((p) => p.on >= w.from && p.on < w.toEx);
+    const ps = pts.filter((p) => inWindow(p, w));
     // a trip flies to the purchases it is about: the ones away from home
     const away = ps.filter((p) => rows.get(p.id)?.trip_id === w.pick);
     fly(away.length ? away : ps);
@@ -87,19 +92,19 @@ function SpendingMap({ m }: { m: Model }) {
 
   // the trip's path, from purchase to purchase in date order
   const path = useMemo(() => {
-    const ps = inWin.filter((p) => rows.get(p.id)?.trip_id === win.pick).sort((a, b) => a.on.localeCompare(b.on));
+    const ps = inWin.filter((p) => p.on >= win.from && rows.get(p.id)?.trip_id === win.pick).sort((a, b) => a.on.localeCompare(b.on));
     const line: { latitude: number; longitude: number }[] = [];
     for (const p of ps) { const last = line.at(-1); if (!last || last.latitude !== p.lat || last.longitude !== p.lng) line.push({ latitude: p.lat, longitude: p.lng }); }
     return line.length > 1 ? line : null;
-  }, [inWin, rows, win.pick]);
+  }, [inWin, rows, win.pick, win.from]);
 
   const total = inWin.reduce((a, p) => a + p.minor, 0);
   const countries = new Set(inWin.map((p) => p.country).filter(Boolean));
   const cities = new Set(inWin.filter((p) => p.city).map((p) => `${p.country}|${p.city}`));
   const country = countryName([...countries][0]);
-  const where = countries.size !== 1 ? `in ${plural(countries.size, 'country', 'countries')} and ${plural(cities.size, 'city', 'cities')}`
+  const where = countries.size !== 1 ? `in ${plural(countries.size, 'country', 'countries')}${cities.size ? ` and ${plural(cities.size, 'city', 'cities')}` : ''}`
     : cities.size > 1 ? `in ${plural(cities.size, 'city', 'cities')} in ${country}` : `in ${[...cities][0]?.split('|')[1] ?? country}`;
-  const off = (xs: { on: string; minor: number }[]): number => xs.filter((x) => x.on >= win.from && x.on < win.toEx).reduce((a, x) => a + x.minor, 0);
+  const off = (xs: typeof online): number => xs.filter((x) => inWindow(x, win)).reduce((a, x) => a + x.minor, 0);
   const offline = [[off(online), 'online'], [off(unplaced), 'with no place yet']].filter(([v]) => v).map(([v, w]) => `${kr(v as number, true)} ${w}`);
   const sel = useMemo((): [number, number] | null => {
     const idx = months.map((ym, i) => (`${ym}-01` < win.toEx && `${nextMonth(ym)}-01` > win.from ? i : -1)).filter((i) => i >= 0);

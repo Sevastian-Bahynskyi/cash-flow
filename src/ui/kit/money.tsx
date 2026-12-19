@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
@@ -45,6 +45,7 @@ function LogoDisc({ uri, icon, color, children }: { uri: string; icon: string; c
 }
 
 export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: TransactionRow; m: Model; onOpen: (t: TransactionRow) => void; current?: boolean; categoryId?: string; scope?: Scope }) {
+  const { fontScale } = useWindowDimensions();
   const w = whoOf(t);
   const meta = m.meta[t.category_id ?? ''];
   const foreign = t.currency_code !== 'DKK' ? `, ${kr(t.original_amount_minor, false, t.currency_code)}` : '';
@@ -70,39 +71,47 @@ export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: Transac
       icon = category?.icon ?? 'other';
     }
   }
-  if (t.needs_review) small = small ?? 'To check';
+  if (t.needs_review) small = small ? `${small}, to check` : 'To check';
+  if (!categoryId && m.sharedSome(t) && w !== 'moved' && w !== 'annain' && w !== 'own') {
+    sub = `${w === 'shared' ? 'Shared' : 'Partly shared'}, ${sub}`;
+  }
   const ring = w === 'shared' && !m.isTransfer(t.category_id) && !t.counterparty_person_id ? <View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View> : null;
   const logo = w === 'moved' || w === 'annain' || w === 'own' || t.counterparty_person_id ? null : m.logoOf(t.name);
   return (
     <Row
       onPress={() => onOpen(t)}
-      selected={current}
-      accessibilityLabel={`${t.name}, ${sub}, ${amount}${w === 'shared' ? `, shared with ${PARTNER}` : ''}${t.needs_review ? ', not confirmed yet' : ''}`}
+      selected={current} stackEnd={fontScale > 1.35}
+      accessibilityLabel={`${t.name}, ${sub}, ${amount}${small ? `, ${small}` : ''}`}
       lead={logo ? <LogoDisc uri={logo} icon={icon} color={discInk}>{ring}</LogoDisc> : <Disc icon={icon} bg={discBg} color={discInk}>{ring}</Disc>}
-      title={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><T k="strong" numberOfLines={1} style={{ flexShrink: 1 }}>{t.name}</T>{t.needs_review ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: C.ahead }} accessibilityLabel="Not confirmed yet" /> : null}</View>}
-      meta={sub}
+      title={t.name}
+      meta={<T k="meta" numberOfLines={fontScale > 1.35 ? undefined : 2}>{sub}</T>}
       end={<View style={{ alignItems: 'flex-end' }}><Text style={{ fontFamily: F.strong, fontSize: 16, color, fontVariant: ['tabular-nums'] }}>{amount}</Text>{small ? <T k="meta" style={{ fontSize: 11 }}>{small}</T> : null}</View>}
     />
   );
+}
+
+export function listSpend(m: Model, t: TransactionRow, categoryId?: string, scope?: Scope): number {
+  if (categoryId) return m.spendingIn(t, categoryId, scope);
+  return scope === 'shared' ? m.portions(t, scope).reduce((sum, p) => sum + p.minor, 0) : m.mine(t);
 }
 
 /** Day groups with each day's spending, newest first. */
 export function DayList({ rows, m, onOpen, categoryId, scope }: { rows: TransactionRow[]; m: Model; onOpen: (t: TransactionRow) => void; categoryId?: string; scope?: Scope }) {
   const days = [...new Set(rows.map((t) => t.occurred_on))].map((d) => {
     const items = rows.filter((t) => t.occurred_on === d);
-    return { d, items, tot: items.reduce((a, t) => a + (categoryId ? m.spendingIn(t, categoryId, scope) : m.mine(t)), 0) };
+    return { d, items, personal: !categoryId && scope !== 'shared' && items.some(m.sharedSome), tot: items.reduce((a, t) => a + listSpend(m, t, categoryId, scope), 0) };
   });
   // Each day's spend as a thin bar against a typical heavy day (the 90th percentile), so one rent day doesn't flatten the rest.
   const sorted = days.map((x) => x.tot).filter(Boolean).sort((a, z) => a - z);
   const top = Math.max(1, (sorted[Math.floor(sorted.length * 0.9)] ?? 1) * 1.15);
   const today = todayYmd();
   return (
-    <>{days.map(({ d, items, tot }) => (
+    <>{days.map(({ d, items, personal, tot }) => (
       <View key={d} style={{ gap: 8, marginTop: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
           <T k="strong" style={{ fontSize: 14, color: d === today ? C.ink : C.ink2 }}>{dayLabel(d)}</T>
           {tot > 0 ? <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.track }}><View style={{ width: `${Math.min(100, (100 * tot) / top)}%`, height: 4, borderRadius: 2, backgroundColor: C.ink3 }} /></View> : <View style={{ flex: 1 }} />}
-          {tot ? <T k="num" style={{ fontSize: 14, color: C.ink2 }}>{kr(tot)}</T> : null}
+          {tot ? <T k="num" style={{ fontSize: 14, color: C.ink2 }}>{personal ? 'Yours ' : ''}{kr(tot)}</T> : null}
         </View>
         <List>{items.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={onOpen} categoryId={categoryId} scope={scope} />)}</List>
       </View>
@@ -114,7 +123,7 @@ export const hhmm = (iso: string): string => new Intl.DateTimeFormat(undefined, 
 const DAY = 86_400_000;
 
 /** Bank sync health: quiet "Synced 08:12"; amber when old, failing, or the bank consent ends within 14 days. */
-export function SyncLine() {
+export function SyncLine({ onBankScreen = false }: { onBankScreen?: boolean }): React.JSX.Element | null {
   const { tables, sync, syncing, error, reload } = useStore();
   const router = useRouter();
   if (error) return <Panel style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}><T k="note" style={{ flex: 1, color: C.over }}>{error}</T><Btn kind="link" label="Retry" onPress={() => void reload()} /></Panel>;
@@ -126,17 +135,17 @@ export function SyncLine() {
   const consentDays = ends ? Math.floor((Date.parse(ends) - Date.now()) / DAY) : null;
   const renew = consentDays !== null && consentDays < 14;
   const text = syncing ? 'Syncing…'
-    : age > 3 * DAY ? `Not synced for ${Math.floor(age / DAY)} days. Bank history older than 90 days can’t be fetched later.`
+    : last && age > 3 * DAY ? `Not synced for ${Math.floor(age / DAY)} days. Bank history older than 90 days can’t be fetched later.`
     : failing ? `Sync is failing${last ? `. Last synced ${dayLabel(last.slice(0, 10)).toLowerCase()} at ${hhmm(last)}` : ''}.`
     : age > DAY && last ? `Last synced ${dayLabel(last.slice(0, 10)).toLowerCase()} at ${hhmm(last)}`
     : last ? `Synced ${hhmm(last)}` : 'Not synced yet';
   const amber = !syncing && (age > DAY || failing);
   return (
     <>
-      {renew ? (
+      {renew && !onBankScreen ? (
         <Panel style={{ padding: 14, gap: 10 }}>
-          <T k="strong" style={{ color: C.ahead }}>Bank access ends {consentDays <= 0 ? 'today' : `in ${consentDays} ${consentDays === 1 ? 'day' : 'days'}`}.</T>
-          <T k="note">Renew it, or new transactions stop coming in.</T>
+          <T k="strong" style={{ color: C.ahead }}>{consentDays < 0 ? 'Bank access expired.' : consentDays === 0 ? 'Bank access ends today.' : `Bank access ends in ${consentDays} ${consentDays === 1 ? 'day' : 'days'}.`}</T>
+          <T k="note">Renew access to keep syncing transactions.</T>
           <Btn label="Renew" onPress={() => router.push('/bank' as never)} />
         </Panel>
       ) : null}

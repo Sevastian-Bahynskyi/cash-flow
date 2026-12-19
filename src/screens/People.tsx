@@ -40,12 +40,12 @@ function People({ m }: { m: Model }) {
 
   return (
     <Screen onRefresh={store.sync} header={<Header title="People" />}>
-      <Press scale={0.98} onPress={() => { tap(); router.push('/shared' as never); }} accessibilityRole="button" accessibilityLabel={`The pot with ${PARTNER}`}>
+      <Press scale={0.98} onPress={() => { tap(); router.push('/shared' as never); }} accessibilityRole="button" accessibilityLabel={`With ${PARTNER}, ${kr(p.sharedBalance, true)} left in the pot`}>
         <Panel style={{ padding: 16, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ width: 40, height: 40 }}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}><Icon name="shared" /></View><View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View></View>
             <View style={{ flex: 1 }}><T k="strong">With {PARTNER}</T><T k="meta">left in the pot</T></View>
-            <Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink }}>{kr(p.sharedBalance, true)}</Text>
+            <Text style={{ fontFamily: F.num, fontSize: 30, color: C.ink, maxWidth: '50%' }} numberOfLines={1} adjustsFontSizeToFit>{kr(p.sharedBalance, true)}</Text>
           </View>
         </Panel>
       </Press>

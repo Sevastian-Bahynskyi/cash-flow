@@ -37,7 +37,7 @@ function simulator() {
 const [action, value] = process.argv.slice(2);
 if (action === 'metro') {
   const scenario = value ?? 'budgets';
-  if (!['budgets', 'payday', 'nobank', 'empty', 'travel'].includes(scenario)) throw new Error('Use pnpm qa budgets, payday, nobank, empty or travel.');
+  if (!['budgets', 'payday', 'nobank', 'empty', 'travel', 'planned'].includes(scenario)) throw new Error('Use pnpm qa budgets, payday, nobank, empty, travel or planned.');
   run('pnpm', ['exec', 'expo', 'start', '--localhost', '--port', port], {
     env: { ...process.env, EXPO_NO_DOTENV: '1', EXPO_PUBLIC_CASHFLOW_QA: scenario },
   });

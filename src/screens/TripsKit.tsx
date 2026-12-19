@@ -6,8 +6,8 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { supabase } from '@/lib/supabase';
 import { useStore, write } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
-import { abroadNow, backHome, countryName, flag, HOME, tripName, type Leg, type TripRow, type TripTx } from '@/core/domain/trips';
-import { daysBetween, kr, parseYmd, shortDate, ymd } from '@/core/fmt';
+import { abroadNow, backHome, countryName, earlyTripFor, flag, HOME, tripName, type Leg, type TripRow, type TripTx } from '@/core/domain/trips';
+import { daysBetween, kr, parseYmd, shortDate, todayYmd, ymd } from '@/core/fmt';
 import { budgetColor, C, F } from '@/ui/kit/theme';
 import { Btn, Disc, Field, Icon, List, Panel, Press, Row, Sheet, T, tap, useToast } from '@/ui/kit/ui';
 import { FormErr, Toggle } from '@/ui/kit/forms';
@@ -26,7 +26,7 @@ export const openTrip = (id: string, router: ReturnType<typeof useRouter>): void
 const dayNum = (s: string): string => String(parseYmd(s).getDate());
 /** "12–19 Mar", "28 Feb – 3 Mar", "Since 3 Aug". */
 export function dates(a: string, b: string | null): string {
-  if (!b) return `Since ${shortDate(a)}`;
+  if (!b) return `${a > todayYmd() ? 'From' : 'Since'} ${shortDate(a)}`;
   if (a === b) return shortDate(a);
   const end = shortDate(b);
   // the short form only when the month is the same and the locale puts the day first
@@ -63,7 +63,7 @@ export const routeOf = (legs: readonly Leg[]): string => [...new Set(legs.map((l
 export const countriesOf = (legs: readonly Leg[]): string[] => [...new Set(legs.map((l) => l.country))];
 /** A saved trip's route and flags: from its purchases abroad, else the country it was saved with. */
 export function placesOf(m: Model, trip: TripRow, rows: readonly Tx[]): { route: string; countries: string[] } {
-  const legs = legsOf(m, rows);
+  const legs = legsOf(m, rows.filter((r) => r.occurred_on >= trip.start_on));
   if (legs.length) return { route: routeOf(legs), countries: countriesOf(legs) };
   const home = !trip.country_iso || trip.country_iso === HOME;
   return { route: home ? 'Inside Denmark' : countryName(trip.country_iso), countries: home ? [] : [trip.country_iso as string] };
@@ -104,14 +104,14 @@ export const FlagDisc = ({ iso }: { iso: string | null | readonly string[] }) =>
   return (
     <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', columnGap: 1 }}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {isos.map((x) => <Text key={x} style={{ fontSize: isos.length > 1 ? 12 : 20, lineHeight: isos.length > 1 ? 15 : undefined }}>{flag(x)}</Text>)}
+      {isos.map((x) => <Text key={x} allowFontScaling={false} style={{ fontSize: isos.length > 1 ? 12 : 20, lineHeight: isos.length > 1 ? 15 : undefined }}>{flag(x)}</Text>)}
     </View>
   );
 };
 
 /** The first trip whose days meet start..end (no end: still running). */
 export const overlapOf = (m: Model, start: string, end: string | null, except?: string): TripRow | undefined =>
-  m.t.trips.find((x) => x.id !== except && x.start_on <= (end ?? '9999-12-31') && start <= (x.end_on ?? m.today));
+  m.t.trips.find((x) => x.id !== except && x.start_on <= (end ?? '9999-12-31') && start <= (x.end_on ?? '9999-12-31'));
 
 /** Trip writes. Each returns the error to show, or null once saved and reloaded. */
 export function useTrips() {
@@ -168,14 +168,12 @@ const sinceWords = (since: string, today: string): string => {
   return d === 0 ? 'today' : d === 1 ? 'since yesterday' : `since ${shortDate(since)}`;
 };
 
-/** Activity's trip card: the trip you're on, or "Are you in Portugal?" when purchases abroad say so. Nothing otherwise. */
-export function TripNow({ m }: { m: Model }) {
+export function TripNow({ m, activity = false }: { m: Model; activity?: boolean }): React.JSX.Element | null {
   const router = useRouter();
-  const trips = useTrips();
+  const [draft, setDraft] = useState<Input | null>(null);
   const now = m.tripOf({ occurred_on: m.today });
   const away = now ? null : abroadNow(m.tx, m.places, m.t.trips, m.today, m.cats);
   const key = away ? `cashflow:trip-not-now:${away.country}` : null;
-  const [err, setErr] = useState<string | null>(null);
   // per country: missing while reading storage, then whether Not now was tapped in the last 14 days
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -204,27 +202,49 @@ export function TripNow({ m }: { m: Model }) {
       </Press>
     );
   }
-  if (!away || !key || dismissed[key] !== false) return null;
+  if (!away) {
+    if (!activity) return null;
+    const upcoming = m.t.trips.filter((x) => x.start_on > m.today).sort((a, b) => a.start_on.localeCompare(b.start_on));
+    if (!upcoming.length) return null;
+    const counts = new Map<string, number>();
+    for (const r of m.tx) {
+      const match = earlyTripFor(r, m.t.trips, m.places, m.cats);
+      if (match && match.start_on > m.today && m.mine(r) > 0) counts.set(match.id, (counts.get(match.id) ?? 0) + 1);
+    }
+    const next = upcoming.find((x) => counts.has(x.id));
+    if (!next) return null;
+    const count = counts.get(next.id);
+    return (
+      <Panel>
+        <Row lead={<FlagDisc iso={next.country_iso} />} title={next.name}
+          meta={<T k="meta">{dates(next.start_on, next.end_on)} · Review {count} {count === 1 ? 'purchase' : 'purchases'}</T>}
+          end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => openTrip(next.id, router)} />
+      </Panel>
+    );
+  }
+  if (!key || dismissed[key] !== false) return null;
   const notNow = (): void => {
     setDismissed((s) => ({ ...s, [key]: true }));
     AsyncStorage.setItem(key, m.today).catch(() => undefined);
   };
-  const legs = legsOf(m, m.tx.filter((r) => r.occurred_on >= away.since && r.occurred_on <= m.today));
-  const start = (): Promise<void> => trips.place(m, { name: legs.length ? tripName(legs) : countryName(away.country), country_iso: away.country, start_on: away.since, end_on: null }).then(setErr);
+  const review = (): void => {
+    const legs = legsOf(m, m.tx.filter((r) => r.occurred_on >= away.since && r.occurred_on <= m.today && m.placeOf(r)?.country_iso === away.country));
+    setDraft({ name: legs.length ? tripName(legs) : countryName(away.country), country_iso: away.country, start_on: away.since, end_on: null });
+  };
   return (
     <Panel style={{ padding: 16, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <FlagDisc iso={away.country} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T k="strong">Are you in {countryName(away.country)}?</T>
+          <T k="strong">Trip to {countryName(away.country)}?</T>
           <T k="meta">{away.count} purchases {sinceWords(away.since, m.today)}</T>
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Btn kind="ghost" label="Not now" disabled={trips.busy} onPress={notNow} /></View>
-        <View style={{ flex: 1 }}><Btn label="Start trip" busy={trips.busy} onPress={() => void start()} /></View>
+        <View style={{ flex: 1 }}><Btn kind="ghost" label="Not now" onPress={notNow} /></View>
+        <View style={{ flex: 1 }}><Btn label="Set dates" onPress={review} /></View>
       </View>
-      <FormErr err={err} />
+      {draft ? <TripForm m={m} init={draft} onClose={() => setDraft(null)} /> : null}
     </Panel>
   );
 }
@@ -252,12 +272,12 @@ function CountryPick({ value, onPick, onClose }: { value: string | null; onPick:
   );
 }
 
-function DateRow({ label, value, onChange }: { label: string; value: string; onChange: (d: string) => void }) {
+function DateRow({ label, value, minimum, onChange }: { label: string; value: string; minimum?: string; onChange: (d: string) => void }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 56 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 56 }}>
       <T k="strong">{label}</T>
       {/* iOS only: the compact pill opens the system calendar */}
-      <DateTimePicker value={parseYmd(value)} mode="date" display="compact" themeVariant="dark" accentColor={C.ink} accessibilityLabel={label}
+      <DateTimePicker value={parseYmd(value)} minimumDate={minimum ? parseYmd(minimum) : undefined} mode="date" display="compact" themeVariant="dark" accentColor={C.ink} accessibilityLabel={label}
         onChange={(_, d) => { if (d) onChange(ymd(d)); }} />
     </View>
   );
@@ -270,30 +290,31 @@ export function TripForm({ m, trip, init, link, onClose }: { m: Model; trip?: Tr
   const [name, setName] = useState(from?.name ?? '');
   const [iso, setIso] = useState<string | null>(from?.country_iso === HOME ? null : from?.country_iso ?? null);
   const [start, setStart] = useState(from?.start_on ?? m.today);
-  const [end, setEnd] = useState<string | null>(from ? from.end_on : null);
-  const later = start > m.today;
+  const [end, setEnd] = useState(from?.end_on ?? (start > m.today ? start : m.today));
+  const [hasEnd, setHasEnd] = useState(Boolean(from?.end_on || (!trip && m.t.trips.some((x) => x.start_on > start))));
   const [pick, setPick] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const clash = overlapOf(m, start, end, trip?.id);
-  const bad = end !== null && end < start ? 'The end can’t be before the start.'
+  const endOn = hasEnd ? end : null;
+  const clash = overlapOf(m, start, endOn, trip?.id);
+  const bad = endOn !== null && endOn < start ? 'The end can’t be before the start.'
     : clash ? `Overlaps ${clash.name}, ${dates(clash.start_on, clash.end_on)}.` : null;
   const save = async (): Promise<void> => {
-    const x: Input = { name: name.trim(), country_iso: iso, start_on: start, end_on: end };
+    const x: Input = { name: name.trim(), country_iso: iso, start_on: start, end_on: endOn };
     const e = trip ? await trips.edit(trip.id, x) : await trips.add(x, link);
     if (e) setErr(e); else onClose();
   };
   return (
-    <Sheet open onClose={onClose} title={trip ? 'Edit trip' : init ? 'Add trip' : 'Start a trip'}>
-      <Field label="Name" value={name} onChangeText={(v) => { setName(v); setErr(null); }} placeholder={iso ? countryName(iso) : 'Skagen'} autoFocus={!trip} returnKeyType="done" maxLength={60} />
+    <Sheet open onClose={onClose} title={trip ? 'Edit trip' : 'Add trip'}>
+      <Field label="Name" value={name} onChangeText={(v) => { setName(v); setErr(null); }} placeholder={iso ? countryName(iso) : 'Skagen'} autoFocus={!from} returnKeyType="done" maxLength={60} />
       <List>{[
         <Row key="w" lead={<FlagDisc iso={iso} />} title="Where" meta={iso ? countryName(iso) : 'Inside Denmark'} end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => setPick(true)} />,
-        <DateRow key="s" label="Start" value={start} onChange={(d) => { setStart(d); setErr(null); }} />,
-        <Toggle key="t" label={later ? 'No end date yet' : 'Still travelling'} on={end === null} onChange={(v) => setEnd(v ? null : start > m.today ? start : m.today)} />,
-        end !== null ? <DateRow key="e" label="End" value={end} onChange={(d) => { setEnd(d); setErr(null); }} /> : null,
+        <DateRow key="s" label="Start" value={start} onChange={(d) => { setStart(d); if (end < d) setEnd(d); setErr(null); }} />,
+        <Toggle key="t" label="Set end date" on={hasEnd} onChange={(v) => { setHasEnd(v); setErr(null); }} />,
+        endOn ? <DateRow key="e" label="End" value={endOn} minimum={start} onChange={(d) => { setEnd(d); setErr(null); }} /> : null,
       ]}</List>
-      <T k="note">{iso ? 'Purchases outside Denmark on these days go to Travel.' : 'Shops more than 30 km from Aarhus go to Travel on these days.'}</T>
+      <T k="note">{iso ? 'Purchases abroad on these dates go to Travel. Review earlier purchases after saving.' : 'Shops more than 30 km from Aarhus go to Travel on these days.'}</T>
       <FormErr err={bad ?? err} />
-      <Btn label={trip ? 'Save' : init || later ? 'Save trip' : 'Start trip'} disabled={!name.trim() || Boolean(bad)} busy={trips.busy} onPress={() => void save()} />
+      <Btn label={trip ? 'Save' : 'Save trip'} disabled={!name.trim() || Boolean(bad)} busy={trips.busy} onPress={() => void save()} />
       {pick ? <CountryPick value={iso} onClose={() => setPick(false)} onPick={(v) => { setIso(v); if (!name.trim() && v) setName(countryName(v)); }} /> : null}
     </Sheet>
   );

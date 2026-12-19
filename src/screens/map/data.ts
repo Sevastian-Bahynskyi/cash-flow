@@ -14,7 +14,7 @@ const CENTRE: Record<string, [number, number]> = {
   ZA: [-30.6, 22.9], SG: [1.35, 103.82], ID: [-2.5, 118.0], VN: [14.1, 108.3],
 }
 
-type Off = { on: string; minor: number }
+type Off = { id: string; on: string; minor: number }
 type Row = Model['tx'][number]
 export type Points = { pts: Pt[]; online: Off[]; unplaced: Off[]; rows: Map<string, Row> }
 
@@ -26,11 +26,11 @@ export function pointsOf(m: Model): Points {
     if (!isPurchase(t)) continue
     const minor = m.mine(t)
     if (minor <= 0) continue
-    const p = m.placeOf(t)
-    if (p?.online) { online.push({ on: t.occurred_on, minor }); continue }
-    const at: [number, number] | undefined = p?.lat != null && p.lng != null ? [p.lat, p.lng] : p?.country_iso ? CENTRE[p.country_iso] : undefined
-    if (!p || !at) { unplaced.push({ on: t.occurred_on, minor }); continue }
     rows.set(t.id, t)
+    const p = m.placeOf(t)
+    if (p?.online) { online.push({ id: t.id, on: t.occurred_on, minor }); continue }
+    const at: [number, number] | undefined = p?.lat != null && p.lng != null ? [p.lat, p.lng] : p?.country_iso ? CENTRE[p.country_iso] : undefined
+    if (!p || !at) { unplaced.push({ id: t.id, on: t.occurred_on, minor }); continue }
     pts.push({ id: t.id, lat: at[0], lng: at[1], minor, on: t.occurred_on, country: p.country_iso, countryName: countryName(p.country_iso), city: p.lat != null ? p.city : null })
   }
   return { pts, online, unplaced, rows }

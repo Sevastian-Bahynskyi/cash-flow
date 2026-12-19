@@ -28,6 +28,36 @@ assert.deepEqual(got.map((r) => [r.id, r.category_id, (r as { trip_id?: string }
 // Abroad now: two purchases in Spain in the last 3 days, no trip.
 assert.deepEqual(abroadNow([row('x', 'Mercadona', '2026-09-01'), row('y', 'Mercadona', '2026-09-02')], places, [], '2026-09-02'), { country: 'ES', since: '2026-09-01', count: 2 });
 assert.equal(abroadNow([row('x', 'Mercadona', '2026-09-02')], places, [], '2026-09-02'), null);
+// Advance tickets are suggestions for the saved dates, even when they look like a stay.
+const poland: TripRow = { ...trip, id: 'pl', country_iso: 'PL', name: 'Kraków', start_on: '2026-12-21', end_on: '2026-12-24' };
+const tickets = ['18', '18', '19'].map((day, i) => row('pl-' + i, 'Museum', '2026-12-' + day, 'fun', { currency_code: 'PLN', mcc: '7991', status: 'pending' }));
+const early = [...tickets, row('dk', 'Netto Aarhus', '2026-12-19'), row('bill', 'Bill', '2026-12-19', 'bills', { currency_code: 'PLN' })];
+assert.deepEqual(abroadNow(early, places, [], '2026-12-19', cats), { country: 'PL', since: '2026-12-18', count: 3 });
+assert.equal(abroadNow(early, places, [poland], '2026-12-19', cats), null);
+assert.deepEqual(findStays(early, places, [poland], '2026-12-28', undefined, cats), []);
+assert.deepEqual(bookedFor(poland, early, places, undefined, cats), ['pl-0', 'pl-1', 'pl-2']);
+assert.ok(applyTrips(early, [poland], places, cats, '2026-12-19').every((t) => !t.trip_id));
+const reviewed = applyTrips([{ ...tickets[0]!, trip_id: 'pl' }, { ...tickets[1]!, trip_exclude: true }, tickets[2]!], [poland], places, cats, '2026-12-19');
+assert.deepEqual(reviewed.map((t) => t.trip_id), ['pl', undefined, undefined]);
+assert.deepEqual(bookedFor(poland, reviewed, places, undefined, cats), ['pl-2']);
+assert.equal(poland.start_on, '2026-12-21');
+const spain = [row('es1', 'Mercadona', '2026-12-19'), row('es2', 'Mercadona', '2026-12-19')];
+assert.deepEqual(abroadNow([...early, ...spain], places, [poland], '2026-12-19', cats), { country: 'ES', since: '2026-12-19', count: 2 });
+const otherTrip = { ...poland, id: 'es', country_iso: 'ES', start_on: '2026-12-20', end_on: '2026-12-20' };
+assert.equal(abroadNow(early, places, [otherTrip, poland], '2026-12-19', cats), null);
+assert.deepEqual(bookedFor(poland, early, places, undefined, cats, [otherTrip, poland]), ['pl-0', 'pl-1', 'pl-2']);
+assert.equal(abroadNow([tickets[0]!, spain[0]!], places, [], '2026-12-19', cats), null);
+const hotel = [{ ...tickets[0]!, mcc: '7011' }];
+assert.deepEqual(bookedFor(otherTrip, hotel, places, undefined, cats, [otherTrip, poland]), []);
+assert.deepEqual(bookedFor(poland, hotel, places, undefined, cats, [otherTrip, poland]), ['pl-0']);
+const excluded = ['moved', 'topup', 'refund', 'person'].map((movement) => ({ ...tickets[0]!, id: movement, movement }));
+assert.deepEqual(bookedFor(poland, [...excluded, { ...tickets[1]!, status: 'void' }], places, undefined, cats), []);
+const boundary = ['20', '21', '24', '25'].map((day) => row(day, 'Museum', '2026-12-' + day, 'fun', { currency_code: 'PLN' }));
+assert.deepEqual(applyTrips(boundary, [poland], places, cats, '2026-12-25').map((t) => t.trip_id), [undefined, 'pl', 'pl', undefined]);
+const again = { ...poland, id: 'next', start_on: '2026-12-30', end_on: null };
+assert.deepEqual(bookedFor(again, early, places, undefined, cats, [again, poland]), []);
+assert.deepEqual(bookedFor(poland, [row('old', 'Shop', '2026-12-01', 'fun', { currency_code: 'PLN' })], places, undefined, cats), []);
+
 // Back home: last purchase abroad on the 6th, Netto on the 8th.
 assert.equal(backHome(trip, [row('a', 'Mercadona', '2026-08-06'), row('b', 'Netto Aarhus', '2026-08-08')], places, '2026-08-08'), '2026-08-06');
 assert.equal(backHome(trip, [row('a', 'Mercadona', '2026-08-06')], places, '2026-08-08'), null);
