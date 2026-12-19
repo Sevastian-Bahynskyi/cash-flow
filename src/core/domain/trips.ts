@@ -176,14 +176,34 @@ const mostCommon = (xs: readonly string[]): string => {
   return [...n].sort((a, b) => b[1] - a[1])[0]![0]
 }
 
-/** "Are you in Spain?": 2+ purchases surely abroad in the last 3 days and no trip covering today. */
+// A destination match in the two weeks before departure is worth reviewing, never proof of arrival.
+export function earlyTripFor(t: TripTx, trips: readonly TripRow[], places: ReadonlyMap<string, PlaceRow>, cats?: readonly Cat[]): TripRow | undefined {
+  if (t.trip_id || t.trip_exclude) return
+  const on = t.occurred_on
+  let next: TripRow | undefined
+  for (const trip of trips) {
+    if (covers(trip, on, on)) return
+    if (trip.start_on > on && (!next || trip.start_on < next.start_on)) next = trip
+  }
+  if (!next || isDomestic(next) || daysApart(on, next.start_on) > 14) return
+  const { w } = evidence(t, places, cats)
+  return isAway(w) && w.country === next.country_iso ? next : undefined
+}
+
+/** Two recent purchases in the same country, outside saved trips. */
 export function abroadNow(rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, trips: readonly TripRow[], today: string, cats?: readonly Cat[]): { country: string; since: string; count: number } | null {
   if (tripOn(trips, today, today)) return null
-  const where = locate(rows, places, cats)
-  const recent = rows.filter((t) => t.occurred_on >= addDays(today, -2) && t.occurred_on <= today && !t.trip_id && !tripOn(trips, t.occurred_on, today) && where.get(t.id)?.sure === 'strong' && isAway(where.get(t.id)))
-  const known = recent.flatMap((t) => where.get(t.id)!.country ?? [])
-  if (recent.length < 2 || !known.length) return null
-  return { country: mostCommon(known), since: recent.map((t) => t.occurred_on).sort()[0]!, count: recent.length }
+  const from = addDays(today, -2)
+  const recent = rows.filter((t) => t.occurred_on >= from && t.occurred_on <= today && !t.trip_id && !t.trip_exclude && !tripOn(trips, t.occurred_on, today) && !earlyTripFor(t, trips, places, cats))
+  const where = locate(recent, places, cats)
+  const known = recent.flatMap((t) => {
+    const w = where.get(t.id)
+    return w?.sure === 'strong' && w.country && w.country !== HOME ? [w.country] : []
+  })
+  if (known.length < 2) return null
+  const country = mostCommon(known)
+  const dates = recent.filter((t) => where.get(t.id)?.sure === 'strong' && where.get(t.id)?.country === country).map((t) => t.occurred_on).sort()
+  return dates.length < 2 ? null : { country, since: dates[0]!, count: dates.length }
 }
 
 /** "Back home?": an open trip abroad whose last purchase abroad was 2+ days before a card purchase at home. */
@@ -206,10 +226,10 @@ const WAY_MCC = new Set(['5541', '5542', '7523', '4121', '4784'])
 const isWayBuy = (t: TripTx, cats?: readonly Cat[]): boolean => isPurchase(t) && !isNeutral(t, cats) && (isTravelBuy(t, cats) || WAY_MCC.has(t.mcc ?? '') || Boolean(cats && /^transport$/i.test(parentName(cats, t.category_id))))
 /** The day before a trip, its first and last day, and the day after: a travel purchase at home then is the way there or back. */
 const isEdge = (on: string, start: string, end: string | null): boolean => on === addDays(start, -1) || on === start || (end !== null && (on === end || on === addDays(end, 1)))
-function booked(rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, start: string, countries: ReadonlySet<string>, cost: (t: TripTx) => number, cats: readonly Cat[] | undefined, others: readonly { start_on: string; end_on: string | null }[], tripId?: string): string[] {
+function booked(rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, start: string, countries: ReadonlySet<string>, cost: (t: TripTx) => number, cats: readonly Cat[] | undefined, others: readonly { start_on: string; end_on: string | null }[]): string[] {
   const from = addDays(start, -180)
   return rows.filter((t) => {
-    if (t.occurred_on < from || t.occurred_on >= addDays(start, -1) || (t.trip_id && t.trip_id !== tripId) || isNeutral(t, cats) || !isTravelBuy(t, cats) || cost(t) <= 0) return false
+    if (t.occurred_on < from || t.occurred_on >= addDays(start, -1) || t.trip_exclude || t.trip_id || isNeutral(t, cats) || !isTravelBuy(t, cats) || cost(t) <= 0) return false
     // It belongs to the first trip or stay after it (or to the one it was bought on).
     if (others.some((x) => x.start_on < start && (x.start_on > t.occurred_on || t.occurred_on <= (x.end_on ?? start)))) return false
     // The place's own country (bought from home, so the row's DK says nothing): a trip country, unknown or online.
@@ -231,8 +251,10 @@ export function tripCountries(trip: TripRow, rows: readonly TripTx[], places: Re
 
 /** Purchases made before a trip that are about it: flights, trains, hotels, tours, airport parking, booked up to ~6 months ahead (the day before belongs to the trip itself). Pass `trips` so a booking goes only to the first trip (or unsaved stay) after it. */
 export function bookedFor(trip: TripRow, rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, cost: (t: TripTx) => number = (t) => t.amount_minor, cats?: readonly Cat[], trips: readonly TripRow[] = []): string[] {
-  const others = [...trips.filter((x) => x.id !== trip.id), ...findStays(rows, places, trips.length ? trips : [trip], '9999-12-31', cost, cats).filter((x) => x.end_on > x.start_on && x.countries.length)]
-  return booked(rows, places, trip.start_on, new Set(tripCountries(trip, rows, places, trip.end_on ?? '9999-12-31', cost, cats)), cost, cats, others, trip.id)
+  const saved = trips.length ? trips : [trip]
+  const others = [...saved.filter((x) => x.id !== trip.id), ...findStays(rows, places, saved, '9999-12-31', cost, cats).filter((x) => x.end_on > x.start_on && x.countries.length)]
+  const bookings = new Set(booked(rows, places, trip.start_on, new Set(tripCountries(trip, rows, places, trip.end_on ?? '9999-12-31', cost, cats)), cost, cats, others))
+  return rows.filter((t) => !t.trip_id && (bookings.has(t.id) || (earlyTripFor(t, saved, places, cats)?.id === trip.id && cost(t) > 0))).map((t) => t.id)
 }
 
 export type Leg = { country: string; city: string | null; from: string; to: string }
@@ -247,7 +269,8 @@ const topBy = (xs: readonly [string, number][]): string | null => {
 /** Stays away from home no saved trip covers, newest first: 3+ purchases abroad, gaps of at most 3 days. `cost` = what a row cost you; pass `cats` so bills and transfers stay out. */
 export function findStays(rows: readonly TripTx[], places: ReadonlyMap<string, PlaceRow>, trips: readonly TripRow[], today: string, cost: (t: TripTx) => number = (t) => t.amount_minor, cats?: readonly Cat[]): Stay[] {
   const where = locate(rows, places, cats)
-  const free = rows.filter((t) => !t.trip_id && !tripOn(trips, t.occurred_on, today) && t.occurred_on < addDays(today, -2))
+  const cutoff = addDays(today, -2)
+  const free = rows.filter((t) => t.occurred_on < cutoff && !t.trip_id && !t.trip_exclude && !tripOn(trips, t.occurred_on, today) && !earlyTripFor(t, trips, places, cats))
   // A booking goes to the first stay after it with a known country that lasted more than a day (day trips are by car).
   const claimed = new Set<string>()
   return spansOf(free, where).flatMap(([a, b]) => {
