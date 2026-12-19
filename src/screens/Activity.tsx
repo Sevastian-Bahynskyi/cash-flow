@@ -131,7 +131,7 @@ function Transactions({ m }: { m: Model }) {
         </Animated.View>
       ) : null}
       {!catParam && !q.trim() ? <Inbox m={m} /> : null}
-      {!catParam && !q.trim() ? <TripNow m={m} /> : null}
+      {!catParam && !q.trim() ? <TripNow m={m} activity /> : null}
       {catParam && scoped.length > 0 ? count : null}
       {/* with the Inbox above, the history gets its title and the filter sits under it */}
       {inboxShown && scoped.length > 0 ? <Sec>{visible[0]?.title}</Sec> : null}

@@ -18,12 +18,13 @@ function TripLine({ m, trip }: { m: Model; trip: TripRow }) {
   const rows = rowsOf(m, trip);
   const total = totalOf(m, rows);
   const when = dates(trip.start_on, trip.end_on);
+  const ahead = trip.start_on > m.today;
   const { route, countries } = placesOf(m, trip, rows);
   return (
     <Row onPress={() => openTrip(trip.id, router)} accessibilityLabel={`${trip.name}, ${route}, ${when}, ${kr(total, true)}`}
       lead={<FlagDisc iso={countries} />} title={trip.name}
-      meta={<View><T k="meta" numberOfLines={2}>{route} · {when}{rows.length ? '' : ' · nothing spent'}</T><Bar parts={breakdownOf(m, rows)} /></View>}
-      end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><T k="num">{kr(total, true)}</T><Icon name="chev" size={16} color={C.ink3} strong /></View>} />
+      meta={<View><T k="meta" numberOfLines={2}>{route === trip.name ? '' : `${route} · `}{when}</T><Bar parts={breakdownOf(m, rows)} /></View>}
+      end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>{ahead && !rows.length ? <T k="meta">Upcoming</T> : <T k="num">{kr(total, true)}</T>}<Icon name="chev" size={16} color={C.ink3} strong /></View>} />
   );
 }
 
@@ -77,13 +78,14 @@ function Found({ m, found }: { m: Model; found: Stay[] }) {
 function Trips({ m }: { m: Model }) {
   const [form, setForm] = useState(false);
   const now = m.tripOf({ occurred_on: m.today });
-  const list = useMemo(() => m.t.trips.filter((x) => x.id !== now?.id).sort((a, b) => b.start_on.localeCompare(a.start_on)), [m.t.trips, now]);
+  const list = useMemo(() => m.t.trips.filter((x) => x.id !== now?.id).sort((a, b) =>
+    a.start_on > m.today && b.start_on > m.today ? a.start_on.localeCompare(b.start_on) : b.start_on.localeCompare(a.start_on)), [m.t.trips, m.today, now]);
   const found = useMemo(() => findStays(m.tx, m.places, m.t.trips, m.today, costFor(m), m.cats), [m]);
   return (
-    <Screen header={<Header back title="Trips" right={<IconBtn name="add" label="Start a trip" onPress={() => setForm(true)} />} />}>
+    <Screen header={<Header back title="Trips" right={<IconBtn name="add" label="Add trip" onPress={() => setForm(true)} />} />}>
       <TripNow m={m} />
       {list.length ? <List>{list.map((x) => <TripLine key={x.id} m={m} trip={x} />)}</List>
-        : !now ? <Panel><Empty title="No trips yet" /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="Start a trip" onPress={() => setForm(true)} /></View></Panel> : null}
+        : !now ? <Panel><Empty title="No trips yet" /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="Add trip" onPress={() => setForm(true)} /></View></Panel> : null}
       <Found m={m} found={found} />
       {form ? <TripForm m={m} onClose={() => setForm(false)} /> : null}
     </Screen>
@@ -127,17 +129,15 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
   const line = ahead > 0 ? (ahead === 1 ? 'Tomorrow' : `In ${ahead} days`) : !total ? 'Nothing spent yet'
     : `${ongoing ? `Day ${days}` : plural(days, 'day', 'days')}, ${kr(avg, true)} a day`;
   const { route } = placesOf(m, trip, rows);
-  // Bookings for it not counted yet; a row taken out of the trip (trip_exclude) stays out.
-  const linked = new Set(m.t.transactions.filter((r) => (r as { trip_id?: string | null }).trip_id === trip.id).map((r) => r.id));
-  const booked = bookedFor(trip, m.tx, m.places, costFor(m), m.cats, m.t.trips).flatMap((x) => { const r = m.tx.find((t) => t.id === x); return r && !linked.has(r.id) && !r.trip_exclude ? [r] : []; });
-  // the day of the last purchase on the trip, else today
-  const endOn = rows.map((r) => r.occurred_on).sort().at(-1) ?? m.today;
+  const suggestions = new Set(bookedFor(trip, m.tx, m.places, costFor(m), m.cats, m.t.trips));
+  const booked = m.tx.filter((r) => suggestions.has(r.id)).reverse();
+  const endOn = rows.filter((r) => r.occurred_on >= trip.start_on).at(-1)?.occurred_on ?? m.today;
   // the day of the last purchase abroad, once purchases at home follow it
   const home = backHome(trip, m.tx, m.places, m.today, m.cats);
   const end = home ?? endOn;
   const remove = async (): Promise<void> => { const e = await trips.remove(trip.id); if (e) trips.say(e); else router.back(); };
   return (
-    <Screen header={<Header back title={trip.name} sub={`${route} · ${dates(trip.start_on, trip.end_on)}`} />}>
+    <Screen header={<Header back wrapTitle title={trip.name} sub={`${route} · ${dates(trip.start_on, trip.end_on)}`} />}>
       <SheetHero amount={kr(total, true)} line={line} />
       <Bar parts={parts} height={8} />
       <Daily m={m} rows={rows} from={trip.start_on} days={Math.min(days, Math.max(1, daysBetween(trip.start_on, m.today) + 1))} />
@@ -147,17 +147,20 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
             meta={`${Math.round((100 * p.minor) / Math.max(1, total))}%`} end={<T k="num">{kr(p.minor, true)}</T>} />
         ))}</List>
       ) : null}
-      <Sec>Purchases</Sec>
+      {rows.length || !booked.length ? <Sec>Purchases</Sec> : null}
       {rows.length ? <DayList rows={[...rows].reverse()} m={m} onOpen={open} />
+        : booked.length ? null
         : <Panel><Empty title="No purchases yet" sub={isDomestic(trip) ? 'Shops more than 30 km from Aarhus, from the start date, show up here.' : 'Purchases outside Denmark from the start date show up here.'} /></Panel>}
       {booked.length ? (
         <>
-          <Sec>Booked before</Sec>
+          <Sec>Before the trip</Sec>
+          <T k="note">Add purchases to the total without changing your dates.</T>
           <List>{booked.map((r) => (
             <View key={r.id}>
               <TxRow t={r} m={m} onOpen={open} />
-              <View style={{ paddingLeft: 66, paddingRight: 14, paddingBottom: 12 }}>
-                <Btn kind="ghost" icon="add" label="Add to trip" disabled={trips.busy} onPress={() => void trips.link(r.id, trip.id, `Added to ${trip.name}`).then(trips.say)} />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingBottom: 12 }}>
+                <T k="meta">{shortDate(r.occurred_on)}</T>
+                <Btn kind="ghost" icon="add" label="Add to trip" accessibilityLabel={`Add ${r.name} to ${trip.name}`} disabled={trips.busy} onPress={() => void trips.link(r.id, trip.id, `Added to ${trip.name}`).then(trips.say)} />
               </View>
             </View>
           ))}</List>

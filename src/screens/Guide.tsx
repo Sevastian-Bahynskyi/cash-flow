@@ -212,8 +212,8 @@ function TripDemo({ active }: { active: boolean }) {
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Text style={{ fontSize: 28 }}>🇪🇸</Text>
-        <View style={{ flex: 1 }}><Strong>Are you in Spain?</Strong><Mini>Two card payments there today</Mini></View>
-        <Animated.View style={[{ paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: C.ink, justifyContent: 'center' }, press]}><Strong style={{ color: C.bg }}>Start trip</Strong></Animated.View>
+        <View style={{ flex: 1 }}><Strong>Trip to Spain?</Strong><Mini>Two card payments there today</Mini></View>
+        <Animated.View style={[{ paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: C.ink, justifyContent: 'center' }, press]}><Strong style={{ color: C.bg }}>Set dates</Strong></Animated.View>
       </View>
       {rows.map(([icon, name, before, after], i) => <Retag key={name} t={t} at={0.38 + i * 0.1} icon={icon} name={name} before={before} after={after} />)}
     </View>
@@ -290,7 +290,7 @@ const CHAPTERS: Chapter[] = [
   { mood: 'calm', title: 'Debts, only when you say so', why: 'Lent money or borrowed it? Keep track until it is settled.', demo: DebtDemo,
     how: ['People, then New debt. Pick the person and which way it goes.', 'Tick their bank transfers that belong to it, or type cash paid outside the bank.', 'When they send money again, People asks: add it to the debt? You say Add or No.'] },
   { mood: 'pay', title: 'Trips', why: 'Holiday spending stays apart from your everyday budgets.', demo: TripDemo,
-    how: ['After two card payments abroad, Activity asks if you are there. Tap Start trip.', 'Shops there move to Travel. Rent and subscriptions stay where they are.', 'Cycle, then Trips: every trip with its total. A purchase can be left out with Not part of the trip.'] },
+    how: ['When Activity suggests a trip, tap Set dates. Choose when you travel.', 'Shops there move to Travel. Rent and subscriptions stay where they are.', 'Open Trips from Cycle to review earlier purchases. To remove one, tap Not part of the trip.'] },
   { mood: 'over', title: 'Where it went', why: 'Which categories took the most, against the cycle before.', demo: MapDemo,
     how: ['Cycle, then Where it went. Look at a week, a cycle or a year.', 'Tap a category to see its purchases.', 'Spending map shows a glow wherever you paid, city by city.'] },
   { mood: 'calm', title: 'Make it yours', why: 'Categories, rules and your bank connection live in Settings.', demo: SettingsDemo,

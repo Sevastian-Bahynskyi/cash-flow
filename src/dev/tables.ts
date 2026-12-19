@@ -189,6 +189,15 @@ export function fixtureTables(scenario: QaScenario): Tables {
   // A trip two months ahead, its train booked already.
   tables.trips.push({ id: 'trip-ahead', user_id: uid, name: 'Milan', country_iso: 'IT', start_on: ymd(at(2, 10)), end_on: ymd(at(2, 14)), created_at: ymd(today) });
   tables.transactions.push({ ...abroad('it-9', 'TRENITALIA - LEFRECCE', at(0, 1), 52_000, 'train', 'trenitalia - lefrecce'), mcc: '4112' } as TransactionRow);
+  if (scenario === 'planned') {
+    const day = (offset: number): Date => at(0, today.getDate() + offset);
+    tables.trips.push({ id: 'trip-planned', user_id: uid, name: 'Kraków', country_iso: 'PL', start_on: ymd(day(2)), end_on: ymd(day(5)), created_at: ymd(today) });
+    for (const [i, name] of ['City museum', 'Castle tour', 'Concert tickets'].entries()) {
+      const amount = (i + 1) * 8_500;
+      tables.transactions.push({ ...abroad(`ticket-${i}`, name, day(i ? 0 : -1), amount, 'fun', name.toLowerCase()),
+        currency_code: 'PLN', original_amount_minor: (i + 1) * 5_000, fx_rate: 1.7, status: 'pending', mcc: '7991' });
+    }
+  }
   if (scenario === 'travel') {
     tables.transactions.push(
       abroad('lis-1', 'Pastéis de Belém', new Date(today.getTime() - 86_400_000), 9_200, 'coffee', 'pasteis de belem'),
