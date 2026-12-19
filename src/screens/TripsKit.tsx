@@ -104,7 +104,7 @@ export const FlagDisc = ({ iso }: { iso: string | null | readonly string[] }) =>
   return (
     <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', columnGap: 1 }}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {isos.map((x) => <Text key={x} style={{ fontSize: isos.length > 1 ? 12 : 20, lineHeight: isos.length > 1 ? 15 : undefined }}>{flag(x)}</Text>)}
+      {isos.map((x) => <Text key={x} allowFontScaling={false} style={{ fontSize: isos.length > 1 ? 12 : 20, lineHeight: isos.length > 1 ? 15 : undefined }}>{flag(x)}</Text>)}
     </View>
   );
 };
@@ -211,7 +211,7 @@ export function TripNow({ m, activity = false }: { m: Model; activity?: boolean 
     return (
       <Panel>
         <Row lead={<FlagDisc iso={next.country_iso} />} title={next.name}
-          meta={`${dates(next.start_on, next.end_on)} · Review ${count} ${count === 1 ? 'purchase' : 'purchases'}`}
+          meta={<T k="meta">{dates(next.start_on, next.end_on)} · Review {count} {count === 1 ? 'purchase' : 'purchases'}</T>}
           end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => openTrip(next.id, router)} />
       </Panel>
     );
@@ -268,7 +268,7 @@ function CountryPick({ value, onPick, onClose }: { value: string | null; onPick:
 
 function DateRow({ label, value, minimum, onChange }: { label: string; value: string; minimum?: string; onChange: (d: string) => void }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 56 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 56 }}>
       <T k="strong">{label}</T>
       {/* iOS only: the compact pill opens the system calendar */}
       <DateTimePicker value={parseYmd(value)} minimumDate={minimum ? parseYmd(minimum) : undefined} mode="date" display="compact" themeVariant="dark" accentColor={C.ink} accessibilityLabel={label}

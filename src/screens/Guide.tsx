@@ -99,14 +99,13 @@ function ActivityDemo({ active }: { active: boolean }) {
   const rows: [string, string, string, string][] = [['cart', 'Netto', 'Groceries', '184 kr.'], ['cup', 'Lagkagehuset', 'Eating out', '62 kr.'], ['train', 'Unknown shop', 'Best guess: Transport', '240 kr.']];
   const pulse = useAnimatedStyle(() => ({ transform: [{ scale: interpolate(t.get(), [0.5, 0.56, 0.62], [1, 0.92, 1], 'clamp') }], opacity: interpolate(t.get(), [0.62, 0.7], [1, 0], 'clamp') }));
   const done = useAnimatedStyle(() => ({ opacity: interpolate(t.get(), [0.64, 0.72, 0.9, 1], [0, 1, 1, 0], 'clamp'), transform: [{ scale: interpolate(t.get(), [0.64, 0.72], [0.9, 1], 'clamp') }] }));
-  const amber = useAnimatedStyle(() => ({ opacity: interpolate(t.get(), [0.62, 0.68], [1, 0], 'clamp') }));
   return (
     <View style={{ gap: 12 }}>
       {rows.map(([icon, name, sub, amount], i) => (
         <Appear key={name} t={t} a={0.04 + i * 0.1} b={0.16 + i * 0.1} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Dot icon={icon} />
           <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Strong>{name}</Strong>{i === 2 ? <Animated.View style={[{ width: 7, height: 7, borderRadius: 4, backgroundColor: C.ahead }, amber]} /> : null}</View>
+            <Strong>{name}</Strong>
             <Mini>{sub}</Mini>
           </View>
           {i === 2 ? (

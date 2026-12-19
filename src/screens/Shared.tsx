@@ -52,7 +52,7 @@ function Shared({ m }: { m: Model }) {
   const unowned = m.t.payment_cards.filter((x) => !x.owner).length;
   const tops = [...p.topups].reverse();
   const label = per === 'cycle' ? `${c?.name ?? 'This'} cycle` : per === 'year' ? year : 'All time';
-  const header = <Header overAura back title={`With ${PARTNER}`} sub={label} />;
+  const header = <Header overAura="shared" back title={`With ${PARTNER}`} sub={label} />;
   const empty = !p.totalTopupTotal && !p.sharedExpenseTotal;
 
   return (
@@ -74,7 +74,7 @@ function Shared({ m }: { m: Model }) {
             {unowned ? (
               <List>{[
                 <Row key="cards" onPress={() => router.push('/cards' as never)} lead={<Disc icon="card" />} title={unowned === 1 ? 'A card has no owner' : `${unowned} cards have no owner`}
-                  meta="Top-ups from it may count for the wrong person" end={<Icon name="chev" size={15} color={C.ink3} />} />,
+                  meta="Check who made its top-ups" end={<Icon name="chev" size={15} color={C.ink3} />} />,
               ]}</List>
             ) : null}
             <Sec right={<Btn kind="link" label="Budgets" onPress={() => router.push({ pathname: '/budgets', params: { scope: 'shared', ...(per === 'cycle' && c ? { cycle: c.id } : {}) } })} />}>Shared spending</Sec>
@@ -95,7 +95,7 @@ function Shared({ m }: { m: Model }) {
               <Row key={t.id} onPress={() => open(t)} lead={<View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.shared_participant === 'gf' ? C.partner : C.ink, alignItems: 'center', justifyContent: 'center' }}><Icon name="in" color={C.bg} /></View>}
                 title={t.shared_participant === 'gf' ? `${PARTNER} put in` : 'You put in'} meta={shortDate(t.occurred_on)} end={<T k="num">{kr(t.amount_minor, true)}</T>} />
             ))}</List> : <Panel><Empty title={`No top-ups ${per === 'cycle' ? (isCurrent ? 'this cycle' : `in the ${c?.name} cycle`) : 'yet'}`} /></Panel>}
-            <Sec right={<Btn kind="link" label="All" onPress={() => router.push('/spending-transactions?shared=1' as never)} />}>Latest shared</Sec>
+            <Sec right={<Btn kind="link" label="All" onPress={() => router.push({ pathname: '/spending-transactions', params: { shared: '1', ...span } })} />}>Latest shared</Sec>
             {recent.length ? <List>{recent.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="Nothing yet" /></Panel>}
           </>
         )}

@@ -45,7 +45,7 @@ function Accounts({ t }: { t: Tables }) {
   if (!t.bank_connections.length) return <Panel><Empty title="No bank connected" sub="Bank accounts show here once a bank is connected." /></Panel>;
   return (
     <>
-      <SyncLine />
+      <SyncLine onBankScreen />
       {t.bank_connections.map((c) => {
         const days = Math.floor((Date.parse(c.valid_until) - Date.now()) / 86_400_000);
         const accs = t.bank_accounts.filter((a) => a.connection_id === c.id);
@@ -174,7 +174,7 @@ function Bank({ t }: { t: Tables }) {
     <>
       <Accounts t={t} />
       <View style={{ gap: 10 }}>
-        <Sec right={<Btn kind="link" label="New goal" onPress={() => setOpen({ id: null })} />}>Savings goals</Sec>
+        <Sec right={list.length ? <Btn kind="link" label="New goal" onPress={() => setOpen({ id: null })} /> : null}>Savings goals</Sec>
         {list.length ? <List>{list}</List> : <Panel><Empty title="No savings goals" sub="A goal can follow your savings account." /><View style={{ padding: 12 }}><Btn kind="ghost" icon="add" label="New goal" onPress={() => setOpen({ id: null })} /></View></Panel>}
       </View>
       {open && (open.id === null || cur) ? <BankSheet key={open.id ?? 'new'} x={cur} t={t} onClose={() => setOpen(null)} /> : null}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Model } from '@/core/data/model';
 import { backHome, bookedFor, findStays, isDomestic, tripName, type Stay, type TripRow } from '@/core/domain/trips';
@@ -17,13 +17,14 @@ function TripLine({ m, trip }: { m: Model; trip: TripRow }) {
   const router = useRouter();
   const rows = rowsOf(m, trip);
   const total = totalOf(m, rows);
+  const { fontScale } = useWindowDimensions();
   const when = dates(trip.start_on, trip.end_on);
   const ahead = trip.start_on > m.today;
   const { route, countries } = placesOf(m, trip, rows);
   return (
-    <Row onPress={() => openTrip(trip.id, router)} accessibilityLabel={`${trip.name}, ${route}, ${when}, ${kr(total, true)}`}
+    <Row stackEnd={fontScale > 1.35} onPress={() => openTrip(trip.id, router)} accessibilityLabel={`${trip.name}, ${route}, ${when}, ${kr(total, true)}`}
       lead={<FlagDisc iso={countries} />} title={trip.name}
-      meta={<View><T k="meta" numberOfLines={2}>{route === trip.name ? '' : `${route} · `}{when}</T><Bar parts={breakdownOf(m, rows)} /></View>}
+      meta={<View><T k="meta" numberOfLines={fontScale > 1.35 ? undefined : 2}>{route === trip.name ? '' : `${route} · `}{when}</T><Bar parts={breakdownOf(m, rows)} /></View>}
       end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>{ahead && !rows.length ? <T k="meta">Upcoming</T> : <T k="num">{kr(total, true)}</T>}<Icon name="chev" size={16} color={C.ink3} strong /></View>} />
   );
 }
@@ -36,6 +37,7 @@ function Found({ m, found }: { m: Model; found: Stay[] }) {
   const [hidden, setHidden] = useState<Set<string> | null>(null);
   const [pick, setPick] = useState<Stay | null>(null);
   const [err, setErr] = useState<{ key: string; msg: string } | null>(null);
+  const { fontScale } = useWindowDimensions();
   const keys = found.map(notTripKey).join('|');
   useEffect(() => {
     if (!keys) return;
@@ -62,9 +64,9 @@ function Found({ m, found }: { m: Model; found: Stay[] }) {
           <View key={key}>
             <Row lead={<FlagDisc iso={p.countries} />} title={tripName(p.legs)}
               meta={<T k="meta" numberOfLines={3}>{p.legs.length ? `${routeOf(p.legs)} · ` : ''}{dates(p.start_on, p.end_on)} · {plural(p.count, 'purchase', 'purchases')} · {kr(p.minor, true)}{p.booked.length ? ` · ${p.booked.length} booked before` : ''}</T>} />
-            <View style={{ flexDirection: 'row', gap: 10, paddingLeft: 66, paddingRight: 14, paddingBottom: 12 }}>
-              <View style={{ flex: 1 }}><Btn kind="link" label="Not a trip" disabled={trips.busy} onPress={() => hide(key)} /></View>
-              <View style={{ flex: 1 }}><Btn kind="ghost" label="Add" disabled={trips.busy} onPress={() => void add(p, key)} /></View>
+            <View style={{ flexDirection: fontScale > 1.35 ? 'column' : 'row', gap: 10, paddingLeft: fontScale > 1.35 ? 14 : 66, paddingRight: 14, paddingBottom: 12 }}>
+              <View style={fontScale > 1.35 ? undefined : { flex: 1 }}><Btn kind="link" label="Not a trip" disabled={trips.busy} onPress={() => hide(key)} /></View>
+              <View style={fontScale > 1.35 ? undefined : { flex: 1 }}><Btn kind="ghost" label="Add" disabled={trips.busy} onPress={() => void add(p, key)} /></View>
             </View>
             {err?.key === key ? <View style={{ paddingLeft: 66, paddingRight: 14, paddingBottom: 12 }}><FormErr err={err.msg} /></View> : null}
           </View>

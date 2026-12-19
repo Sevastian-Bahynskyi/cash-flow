@@ -48,7 +48,7 @@ function Me() {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
       {p?.avatar_url ? <Image source={{ uri: p.avatar_url }} style={{ width: 72, height: 72, borderRadius: 36 }} /> : <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}><T k="title">{initial}</T></View>}
-      <View style={{ flex: 1 }}><Field label="Name" value={name} onChangeText={setName} onBlur={() => void saveName()} onSubmitEditing={() => void saveName()} returnKeyType="done" autoComplete="name" /><FormErr err={err} /></View>
+      <View style={{ flex: 1 }}><Field label="Name" value={name} onChangeText={setName} onBlur={() => void saveName()} submitBehavior="blurAndSubmit" returnKeyType="done" autoComplete="name" /><FormErr err={err} /></View>
     </View>
   );
 }

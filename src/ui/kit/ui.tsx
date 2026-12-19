@@ -1,5 +1,5 @@
 import { createContext, isValidElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, FadeOutDown, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useRouter } from 'expo-router';
@@ -73,6 +73,7 @@ export function Screen({ children, onRefresh, header, pad = true }: { children: 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView
+        automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingBottom: 140 }}
         refreshControl={onRefresh ? <RefreshControl tintColor={C.ink} refreshing={busy} onRefresh={() => { knock(); setBusy(true); onRefresh().then(() => setBusy(false), () => setBusy(false)); }} /> : undefined}
       >
@@ -84,18 +85,19 @@ export function Screen({ children, onRefresh, header, pad = true }: { children: 
 }
 
 /** A screen title with Back when it is not a tab. */
-export function Header({ title, sub, back, right, overAura, wrapTitle }: { title: string; sub?: string; back?: boolean; right?: ReactNode; overAura?: boolean; wrapTitle?: boolean }) {
+export function Header({ title, sub, back, right, overAura, wrapTitle }: { title: string; sub?: string; back?: boolean; right?: ReactNode; overAura?: boolean | 'shared'; wrapTitle?: boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const ink = overAura === 'shared' ? C.onPartner : overAura ? '#FFFFFF' : C.ink;
   return (
     <View style={[st.header, { paddingTop: insets.top + 8 }]}>
       <View style={st.headerRow}>
         {back ? (
-          <IconBtn name="back" label="Back" color={overAura ? '#FFFFFF' : C.ink} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} />
+          <IconBtn name="back" label="Back" color={ink} onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} />
         ) : null}
         <View style={{ flex: 1 }}>
-          <T k="title" style={overAura ? { color: '#FFFFFF' } : undefined} numberOfLines={wrapTitle ? undefined : 1} maxFontSizeMultiplier={wrapTitle ? 2.5 : undefined}>{title}</T>
-          {sub ? <T k="meta" style={overAura ? { color: 'rgba(255,255,255,0.8)' } : undefined}>{sub}</T> : null}
+          <T k="title" style={{ color: ink }} numberOfLines={wrapTitle ? undefined : 2} maxFontSizeMultiplier={overAura ? 1.4 : 2.5}>{title}</T>
+          {sub ? <T k="meta" maxFontSizeMultiplier={overAura ? 1.4 : undefined} style={overAura ? { color: ink, opacity: 0.85 } : undefined}>{sub}</T> : null}
         </View>
         {right}
       </View>
@@ -137,8 +139,8 @@ export function Row({ lead, title, meta, end, onPress, disabled, selected, expan
     <>
       {lead}
       <View style={{ flex: 1, minWidth: 0 }}>
-        {typeof title === 'string' ? <T k="strong" numberOfLines={stackEnd ? undefined : 1}>{title}</T> : title}
-        {meta ? (typeof meta === 'string' ? <T k="meta" numberOfLines={stackEnd ? undefined : 1}>{meta}</T> : meta) : null}
+        {typeof title === 'string' ? <T k="strong" numberOfLines={stackEnd ? undefined : 2}>{title}</T> : title}
+        {meta ? (typeof meta === 'string' ? <T k="meta" numberOfLines={stackEnd ? undefined : 2}>{meta}</T> : meta) : null}
         {stackEnd ? end : null}
       </View>
       {stackEnd ? null : end}
@@ -153,7 +155,7 @@ function PressRow({ children, onPress, disabled, selected, expanded, accessibili
   const [down, setDown] = useState(false);
   return (
     <Pressable disabled={disabled} onPress={() => { tap(); onPress(); }} onPressIn={() => setDown(true)} onPressOut={() => setDown(false)} pressRetentionOffset={16}
-      accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ expanded, disabled }}>
+      accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ expanded, disabled, selected }}>
       <Animated.View style={[st.row, { backgroundColor: down || selected ? C.surface2 : 'rgba(33,33,38,0)', transitionProperty: 'backgroundColor', transitionDuration: down ? '0ms' : '260ms', transitionTimingFunction: 'ease-out' }, disabled && { opacity: 0.5 }]}>
         {children}
       </Animated.View>
@@ -185,6 +187,7 @@ export function NavRow({ href, icon, name, sub, end }: { href: string; icon: str
 
 /** A segmented control whose white thumb slides to the picked option. */
 export function Seg<K extends string>({ value, options, onChange }: { value: K; options: [K, string][]; onChange: (k: K) => void }) {
+  const { fontScale } = useWindowDimensions();
   const [boxes, setBoxes] = useState<Partial<Record<K, { x: number; w: number }>>>({});
   const x = useSharedValue(0);
   const w = useSharedValue(0);
@@ -197,13 +200,20 @@ export function Seg<K extends string>({ value, options, onChange }: { value: K; 
     w.set(first ? box.w : withSpring(box.w, SLIDE));
   }, [box, x, w]);
   const thumb = useAnimatedStyle(() => ({ width: w.get(), opacity: w.get() ? 1 : 0, transform: [{ translateX: x.get() }] }));
+  if (fontScale > 1.5 && options.length > 2) {
+    return (
+      <List>{options.map(([k, label]) => (
+        <Row key={k} title={label} selected={value === k} end={value === k ? <Icon name="check" /> : null} onPress={() => onChange(k)} />
+      ))}</List>
+    );
+  }
   return (
     <View style={st.seg} accessibilityRole="tablist">
       <Animated.View style={[st.segThumb, thumb]} />
       {options.map(([k, label]) => (
         <Pressable key={k} onPress={() => { if (k !== value) { tap(); onChange(k); } }} style={st.segBtn} accessibilityRole="tab" accessibilityState={{ selected: value === k }}
           onLayout={(e) => { const { x: bx, width } = e.nativeEvent.layout; setBoxes((b) => ({ ...b, [k]: { x: bx, w: width } })); }}>
-          <Animated.Text style={[st.segText, { color: value === k ? C.bg : C.ink2, transitionProperty: 'color', transitionDuration: '180ms', transitionTimingFunction: 'ease-out' }]}>{label}</Animated.Text>
+          <Animated.Text maxFontSizeMultiplier={1.5} style={[st.segText, { color: value === k ? C.bg : C.ink2, transitionProperty: 'color', transitionDuration: '180ms', transitionTimingFunction: 'ease-out' }]}>{label}</Animated.Text>
         </Pressable>
       ))}
     </View>
@@ -229,7 +239,7 @@ export function Field({ label, hint, error, ...input }: TextInputProps & { label
   return (
     <View style={{ gap: 6 }}>
       <T k="meta">{label}</T>
-      <TextInput placeholderTextColor={C.ink3} {...input} style={[st.input, input.multiline && { minHeight: 90, textAlignVertical: 'top' }, input.style]} />
+      <TextInput accessibilityLabel={label} placeholderTextColor={C.ink3} {...input} style={[st.input, input.multiline && { minHeight: 90, textAlignVertical: 'top' }, input.style]} />
       {error ? <T k="note" style={{ color: C.over }}>{error}</T> : hint ? <T k="note">{hint}</T> : null}
     </View>
   );
@@ -242,10 +252,10 @@ export function Sheet({ open, onClose, title, right, children }: { open: boolean
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <View style={st.sheetBar}>
           <IconBtn name="close" label="Close" onPress={onClose} />
-          <T k="strong" style={{ flex: 1, textAlign: 'center' }} numberOfLines={1}>{title}</T>
+          <T k="strong" style={{ flex: 1, textAlign: 'center' }} numberOfLines={2} maxFontSizeMultiplier={1.8}>{title}</T>
           <View style={{ minWidth: 44, alignItems: 'flex-end' }}>{right}</View>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+        <ScrollView automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       </View>
     </Modal>
   );
@@ -319,7 +329,7 @@ export const st = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   iconBtn: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
   iconFill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  sec: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 18, paddingHorizontal: 4 },
+  sec: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 18, paddingHorizontal: 4 },
   panel: { backgroundColor: C.surface, borderRadius: R.panel, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11, minHeight: 60 },
   rowSel: { backgroundColor: C.surface2 },
@@ -327,15 +337,15 @@ export const st = StyleSheet.create({
   discSlot: { width: 40, height: 40 },
   disc: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   seg: { flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: C.surface, borderRadius: R.pill, padding: 3 },
-  segBtn: { minHeight: 40, paddingHorizontal: 16, borderRadius: R.pill, justifyContent: 'center' },
+  segBtn: { minHeight: 44, flexShrink: 1, paddingHorizontal: 14, borderRadius: R.pill, justifyContent: 'center' },
   segThumb: { position: 'absolute', top: 3, bottom: 3, left: 0, borderRadius: R.pill, backgroundColor: C.ink },
-  segText: { fontFamily: F.strong, fontSize: 14, color: C.ink2 },
+  segText: { textAlign: 'center', fontFamily: F.strong, fontSize: 14, color: C.ink2 },
   btn: { minHeight: 48, paddingHorizontal: 20, borderRadius: R.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   primary: { backgroundColor: C.ink },
   ghost: { backgroundColor: C.surface2 },
   link: { backgroundColor: 'transparent', paddingHorizontal: 8, minHeight: 44 },
   danger: { backgroundColor: C.surface2 },
-  btnText: { fontFamily: F.strong, fontSize: 16 },
+  btnText: { flexShrink: 1, textAlign: 'center', fontFamily: F.strong, fontSize: 16 },
   empty: { padding: 24, gap: 6, alignItems: 'center' },
   input: { fontFamily: F.body, fontSize: 17, color: C.ink, backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, minHeight: 48 },
   sheetBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 10, paddingBottom: 6 },

@@ -46,7 +46,7 @@ function Waffle({ list, spent }: { list: Spending[]; spent: number }) {
         {Array.from({ length: 100 }, (_, k) => <View key={k} style={{ width: cell, height: cell, borderRadius: cell / 2, backgroundColor: cells[k] ?? C.surface3 }} />)}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {top.map((x, i) => <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: x.color }} /><T k="meta">{x.name} {n[i]}</T></View>)}
+        {top.map((x, i) => <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: x.color }} /><T k="meta">{x.name} {n[i]}%</T></View>)}
       </View>
     </Panel>
   );
@@ -106,7 +106,7 @@ function Where({ m }: { m: Model }) {
       <Seg value={per} onChange={(k) => { setPer(k); setBack(0); }} options={[['week', 'Week'], ['cycle', 'Cycle'], ['year', 'Year']]} />
       <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: C.surface, borderRadius: 999 }}>
         <IconBtn name="back" label="Earlier" onPress={() => setBack((b) => b + 1)} disabled={!canBack} />
-        <T k="strong">{w?.label ?? ''}</T>
+        <T k="strong" style={{ flexShrink: 1, paddingHorizontal: 10, textAlign: 'center' }}>{w?.label ?? ''}</T>
         <IconBtn name="chev" label="Later" onPress={() => setBack((b) => b - 1)} disabled={back === 0} />
       </View>
     </View>

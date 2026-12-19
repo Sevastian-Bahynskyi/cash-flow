@@ -43,8 +43,10 @@ type Props = {
 };
 
 /** A full-width pager of money screens over one aura that morphs with the swipe. */
-export function AuraPager({ pages, height, header, unit = 'kr.', navigation }: Props): React.JSX.Element {
-  const { width: screenWidth } = useWindowDimensions();
+export function AuraPager({ pages, height: requestedHeight, header, unit = 'kr.', navigation }: Props): React.JSX.Element {
+  const { width: screenWidth, fontScale } = useWindowDimensions();
+  const minHeight = header ? 480 : 210;
+  const height = Math.max(requestedHeight, minHeight + Math.round(220 * Math.min(0.5, Math.max(0, fontScale - 1))));
   const [width, setWidth] = useState(screenWidth);
   const initial = navigation?.currentIndex ?? 0;
   const [index, setIndex] = useState(initial);
@@ -133,6 +135,7 @@ function AuraPageView({ page, width, height, unit, index, position, compact = fa
   compact?: boolean; active: boolean;
   page: AuraPage; width: number; height: number; unit: string; index: number; position: ReturnType<typeof useDerivedValue<number>>;
 }) {
+  const { fontScale } = useWindowDimensions();
   const ink = MOODS[page.mood].ink;
   const amount = `${page.sign ?? ''}${bigAmount(page.amountMinor)}`;
   const size = Math.min(width * (compact ? 0.26 : 0.32), 140);
@@ -150,23 +153,23 @@ function AuraPageView({ page, width, height, unit, index, position, compact = fa
       <Animated.View style={[styles.mid, compact && { marginTop: 0 }, leave]}>
         <View style={styles.labelRow}>
           {page.labelMark}
-          <Text style={[styles.label, { color: ink }]}>{page.label}</Text>
+          <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: ink }]}>{page.label}</Text>
         </View>
         <View style={styles.numberRow}>
           {/* the italic slant has room inside the canvas; it shrinks to leave space for the unit */}
-          <HeatNumber text={amount} size={size} maxWidth={width - 56 - 36} ink={ink} active={active} />
-          <Text style={[styles.unit, { color: ink }]}>{unit}</Text>
+          <HeatNumber text={amount} size={size} maxWidth={width - 56 - 36 * Math.min(1.4, fontScale)} ink={ink} active={active} />
+          <Text maxFontSizeMultiplier={1.4} style={[styles.unit, { color: ink }]}>{unit}</Text>
         </View>
-        {page.line ? <Text style={[styles.line, { color: ink }]}>{page.line}</Text> : null}
-        {page.subline ? <Text style={[styles.subline, { color: ink }]}>{page.subline}</Text> : null}
+        {page.line ? <Text maxFontSizeMultiplier={1.4} style={[styles.line, { color: ink }]}>{page.line}</Text> : null}
+        {page.subline ? <Text maxFontSizeMultiplier={1.4} style={[styles.subline, { color: ink }]}>{page.subline}</Text> : null}
       </Animated.View>
       {page.bars ? (
         <Animated.View style={[styles.bars, leave]}>
           {page.bars.map((bar) => (
             <View key={bar.label} style={styles.barBlock}>
               <View style={styles.barText}>
-                <Text style={[styles.barLabel, { color: ink }]}>{bar.label}</Text>
-                <Text style={[styles.barLabel, { color: ink }]}>{Math.round(bar.share * 100)}%</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[styles.barLabel, { color: ink }]}>{bar.label}</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[styles.barLabel, { color: ink }]}>{Math.round(bar.share * 100)}%</Text>
               </View>
               <View style={[styles.track, { backgroundColor: ink === '#FFFFFF' ? 'rgba(255,255,255,0.22)' : 'rgba(20,20,20,0.18)' }]}>
                 <View style={[styles.fill, { backgroundColor: ink, width: `${Math.min(100, Math.max(0, bar.share * 100))}%` }]} />
