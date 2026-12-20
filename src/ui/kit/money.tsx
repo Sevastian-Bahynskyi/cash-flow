@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
@@ -12,7 +12,7 @@ import { dayLabel, kr, minorToInput, parseAmount, shortDate, todayYmd } from '@/
 import { SharedRing } from '@/ui/aura/SharedRing';
 import type { CategoryOption } from '@/core/domain/categories-types';
 import { C, F, tint } from './theme';
-import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Press, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
+import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
 import { DeleteAsk } from './forms';
 import { countryName, flag, isPurchase } from '@/core/domain/trips';
 import { dates, useTrips } from '@/screens/TripsKit';
@@ -167,10 +167,10 @@ export function SyncLine({ onBankScreen = false, compact = false }: { onBankScre
   const amber = !syncing && (age > DAY || failing);
   if (compact) return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
-      <Press accessibilityRole="button" accessibilityLabel={`${text}. ${renewal || 'Accounts and sync'}`} onPress={() => router.push('/bank')} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${text}. ${renewal || 'Accounts and sync'}`} onPress={() => router.push('/bank')} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
         <T k="note" style={{ color: amber ? C.ahead : C.ink3 }}>{text}</T>
         {renew ? <T k="note" style={{ color: C.ahead }}>{renewal} · Renew ›</T> : null}
-      </Press>
+      </Pressable>
       <Btn kind="link" label={failing ? 'Retry sync' : 'Sync now'} busy={syncing} onPress={() => void sync()} />
     </View>
   );

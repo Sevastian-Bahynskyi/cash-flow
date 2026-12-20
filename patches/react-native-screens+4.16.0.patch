@@ -1,0 +1,126 @@
+diff --git a/node_modules/react-native-screens/ios/bottom-tabs/RNSBottomTabsScreenComponentView.mm b/node_modules/react-native-screens/ios/bottom-tabs/RNSBottomTabsScreenComponentView.mm
+--- a/node_modules/react-native-screens/ios/bottom-tabs/RNSBottomTabsScreenComponentView.mm
++++ b/node_modules/react-native-screens/ios/bottom-tabs/RNSBottomTabsScreenComponentView.mm
+@@ -158,4 +158,10 @@
+ - (void)updateTabBarItem
+ {
++#if TARGET_OS_IOS && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
++  if (@available(iOS 26.0, *)) {
++    _controller.tab.badgeValue = _badgeValue;
++    return;
++  }
++#endif
+   UITabBarItem *tabBarItem = nil;
+   if (_systemItem != RNSBottomTabsScreenSystemItemNone) {
+diff --git a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarController.mm b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarController.mm
+--- a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarController.mm
++++ b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarController.mm
+@@ -120,4 +120,28 @@
+   }
+
++#if TARGET_OS_IOS && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
++  if (@available(iOS 26.0, *)) {
++    NSMutableArray<UITab *> *tabs = [NSMutableArray array];
++    for (RNSTabsScreenViewController *controller in _tabScreenControllers) {
++      RNSBottomTabsScreenComponentView *screen = controller.tabScreenComponentView;
++      auto provider = ^UIViewController *(UITab *tab) { return controller; };
++      UITab *tab;
++      if (screen.systemItem == RNSBottomTabsScreenSystemItemSearch) {
++        UISearchTab *search = [[UISearchTab alloc] initWithViewControllerProvider:provider];
++        search.automaticallyActivatesSearch = YES;
++        tab = search;
++      } else {
++        tab = [[UITab alloc] initWithTitle:screen.title ?: @""
++                                     image:screen.iconSfSymbolName ? [UIImage systemImageNamed:screen.iconSfSymbolName] : nil
++                                identifier:screen.tabKey
++                    viewControllerProvider:provider];
++      }
++      tab.badgeValue = screen.badgeValue;
++      [tabs addObject:tab];
++    }
++    [self setTabs:tabs animated:self.tabs.count > 0];
++    return;
++  }
++#endif
+   [self setViewControllers:_tabScreenControllers animated:[[self viewControllers] count] != 0];
+ }
+@@ -140,5 +164,5 @@
+
+   RNSTabsScreenViewController *_Nullable selectedViewController = nil;
+-  for (RNSTabsScreenViewController *tabViewController in self.viewControllers) {
++  for (RNSTabsScreenViewController *tabViewController in _tabScreenControllers) {
+     RNSLog(
+         @"Update Selected View Controller [%ld] isFocused %d",
+@@ -156,4 +180,13 @@
+
+   [selectedViewController.tabScreenComponentView overrideScrollViewBehaviorInFirstDescendantChainIfNeeded];
++#if TARGET_OS_IOS && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
++  if (@available(iOS 26.0, *)) {
++    NSUInteger index = [_tabScreenControllers indexOfObjectIdenticalTo:selectedViewController];
++    if (index < self.tabs.count && self.selectedTab != self.tabs[index]) {
++      self.selectedTab = self.tabs[index];
++    }
++    return;
++  }
++#endif
+   [self setSelectedViewController:selectedViewController];
+ }
+diff --git a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarControllerDelegate.mm b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarControllerDelegate.mm
+--- a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarControllerDelegate.mm
++++ b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabBarControllerDelegate.mm
+@@ -5,4 +5,22 @@
+
+ @implementation RNSTabBarControllerDelegate
++
++#if TARGET_OS_IOS && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
++- (BOOL)tabBarController:(UITabBarController *)controller shouldSelectTab:(UITab *)tab API_AVAILABLE(ios(26.0))
++{
++  RNSTabsScreenViewController *screen = (RNSTabsScreenViewController *)tab.viewController;
++  if (screen.tabScreenComponentView.isSelectedScreen &&
++      screen.tabScreenComponentView.shouldUseRepeatedTabSelectionScrollToTopSpecialEffect) {
++    UIScrollView *scroll = [screen contentScrollViewForEdge:NSDirectionalRectEdgeBottom];
++    if (scroll) {
++      [scroll setContentOffset:CGPointMake(0, -scroll.adjustedContentInset.top) animated:YES];
++      return YES;
++    }
++  }
++  RNSTabBarController *host = (RNSTabBarController *)controller;
++  [host.tabsHostComponentView emitOnNativeFocusChangeRequestSelectedTabScreen:screen.tabScreenComponentView];
++  return ![self shouldPreventNativeTabChangeWithinTabBarController:host];
++}
++#endif
+
+ - (BOOL)tabBarController:(UITabBarController *)tabBarController
+diff --git a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabsScreenViewController.mm b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabsScreenViewController.mm
+--- a/node_modules/react-native-screens/ios/bottom-tabs/RNSTabsScreenViewController.mm
++++ b/node_modules/react-native-screens/ios/bottom-tabs/RNSTabsScreenViewController.mm
+@@ -38,4 +38,29 @@
+   [[self findTabBarController] setNeedsOrientationUpdate:true];
+ }
++
++#if TARGET_OS_IOS && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
++static UIScrollView *primaryScrollView(UIView *view)
++{
++  if (view.hidden) return nil;
++  if ([view isKindOfClass:UIScrollView.class]) return (UIScrollView *)view;
++  for (UIView *child in view.subviews) {
++    UIScrollView *scroll = primaryScrollView(child);
++    if (scroll != nil) return scroll;
++  }
++  return nil;
++}
++
++- (void)viewDidLayoutSubviews
++{
++  [super viewDidLayoutSubviews];
++  if (@available(iOS 26.0, *)) {
++    if (self.tabScreenComponentView.systemItem == RNSBottomTabsScreenSystemItemSearch) return;
++    UIScrollView *scroll = primaryScrollView(self.view);
++    if (scroll && [self contentScrollViewForEdge:NSDirectionalRectEdgeBottom] != scroll) {
++      [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeBottom];
++    }
++  }
++}
++#endif
+
+ - (void)viewWillAppear:(BOOL)animated

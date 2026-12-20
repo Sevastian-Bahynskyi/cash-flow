@@ -5,6 +5,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import Animated, { clamp, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs, useRouter } from 'expo-router';
+import { Icon as TabIcon, Label, NativeTabs } from 'expo-router/unstable-native-tabs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { C, F } from '@/ui/kit/theme';
 import { GLASS, Glass, Icon, TabScroll, tap } from '@/ui/kit/ui';
@@ -149,6 +150,26 @@ export default function TabsLayout(): React.JSX.Element {
     if (!ready || qaScenario()) return;
     AsyncStorage.getItem(GUIDE_SEEN).then((seen) => { if (!seen) router.push('/guide'); }).catch(() => undefined);
   }, [ready, router]);
+  if (Platform.OS === 'ios' && parseInt(Platform.Version, 10) >= 26) {
+    const count = m?.inbox.length ?? 0;
+    return (
+      <NativeTabs backBehavior="history" tintColor={C.ink} minimizeBehavior="onScrollDown">
+        <NativeTabs.Trigger name="index">
+          <TabIcon sf="gauge.with.dots.needle.33percent" />
+          <Label>Budgets</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="cycle">
+          <TabIcon sf="circle.circle" />
+          <Label>Cycle</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="activity" options={{ badgeValue: count ? String(count) : undefined }}>
+          <TabIcon sf="list.bullet" />
+          <Label>Activity</Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="search" role="search" />
+      </NativeTabs>
+    );
+  }
   return (
     <TabScroll.Provider value={scroll}>
       <SearchQuery.Provider value={query}>
