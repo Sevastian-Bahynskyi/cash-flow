@@ -36,11 +36,10 @@ export function auraPages(m: Model): { pages: AuraPage[]; currentIndex: number }
         key: cycle.id,
         navigationLabel: `${cycle.name} cycle`,
         mood: mood(amount),
-        label: active ? 'To save this cycle' : `${cycle.name} cycle`,
+        label: active ? 'Projected savings' : `${cycle.name} cycle`,
         amountMinor: amount,
-        // salary minus spending, where spending counts what budgets still allow, so the line adds up to the number
-        line: active ? `${kr(s.salary, true)} salary − ${kr(s.spent + s.room, true)} spending` : amount < 0 ? 'Over' : 'Saved',
-        subline: active ? (s.room ? `${kr(s.room, true)} of it still in budgets · ${toPayday}` : toPayday) : dates,
+        line: active ? `${kr(s.salary, true)} salary − ${kr(s.spent, true)} spent` : amount < 0 ? 'Over' : 'Saved',
+        subline: active ? (s.room ? `− ${kr(s.room, true)} reserved for budgets\n${toPayday}` : toPayday) : dates,
       };
     }
     const balance = b.list.length ? b.left : b.income - b.allMine;

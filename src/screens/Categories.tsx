@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
@@ -125,7 +126,9 @@ export function PersonSheet({ p, onClose }: { p: TransferPersonRow | null; onClo
 }
 
 function Categories({ m }: { m: Model }) {
-  const [edit, setEdit] = useState<Edit | null>(null);
+  const { category } = useLocalSearchParams<{ category?: string }>();
+  const [edit, setEdit] = useState<Edit | null>(() =>
+    category === 'new' ? { id: null, parentId: null } : category && m.byId.has(category) ? { id: category } : null);
   const budgets = m.current ? m.t.budgets.filter((b) => b.salary_cycle_id === m.current?.id) : [];
   const budgetOf = (id: string): number | undefined => budgets.find((b) => b.category_id === id)?.amount_minor;
   const parents = m.cats.filter((c) => c.level === 1);

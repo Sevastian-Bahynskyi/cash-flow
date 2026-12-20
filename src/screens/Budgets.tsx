@@ -13,7 +13,7 @@ import { AuraPager } from '@/ui/aura/AuraPager';
 import { CycleClosedMoment, useClosedMoment } from '@/ui/aura/CycleClosedMoment';
 import { moodForPace, type Mood } from '@/ui/aura/moods';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Btn, Disc, Empty, Header, Icon, IconBtn, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, Seg, StatePill, T, tap } from '@/ui/kit/ui';
+import { Btn, Disc, Empty, Header, Icon, IconBtn, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, Seg, SettingsButton, StatePill, T, tap } from '@/ui/kit/ui';
 import { BudgetEditor, Gate, hhmm, RichNote, TxRow, useDetail } from '@/ui/kit/money';
 import { saveLine, toSave } from './auraPages';
 
@@ -180,7 +180,7 @@ function BudgetList({ m, c, b, scope }: { m: Model; c: Cycle; b: ReturnType<Mode
 }
 
 function Budgets({ m, home }: { m: Model; home?: boolean }) {
-  const params = useLocalSearchParams<{ cycle?: string; cat?: string; scope?: string }>();
+  const params = useLocalSearchParams<{ cycle?: string; cat?: string; scope?: string; fromShared?: string }>();
   const scope: Scope = params.scope === 'shared' ? 'shared' : 'personal';
   const router = useRouter();
   const store = useStore();
@@ -195,7 +195,7 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
   const sel = m.byId.get(params.cat ?? '');
   const parentName = sel && m.parentOf(sel.id)?.id !== sel.id ? m.parentOf(sel.id)?.name : undefined;
   const sub = sel ? (parentName ? (scope === 'shared' ? `${parentName}, shared` : parentName) : (scope === 'shared' ? 'Shared budget' : 'Personal budget')) : undefined;
-  const header = <Header back={!home} wrapTitle title={sel?.name ?? 'Budgets'} sub={sub} />;
+  const header = <Header back={!home} wrapTitle title={sel?.name ?? 'Budgets'} sub={sub} right={home ? <SettingsButton /> : undefined} />;
   const scopes = <Seg value={scope} onChange={(next) => router.setParams({ scope: next })} options={[['personal', 'Personal'], ['shared', 'Shared']]} />;
   if (!c || !m.hasSalary) {
     return (
@@ -217,7 +217,12 @@ function Budgets({ m, home }: { m: Model; home?: boolean }) {
         <CycleDays m={m} c={c} />
         <LeftAura m={m} c={c} b={b} scope={scope} />
         {scope === 'shared'
-          ? <List>{[<NavRow key="pot" href={`/shared?cycle=${c.id}`} icon="shared" name={`With ${PARTNER}`} sub={`${kr(pot(m, m.tx.filter(m.inCycle(c))).sharedBalance, true)} left in the pot`} />]}</List>
+          ? <List>{[<Row key="pot" lead={<Disc icon="shared" />} title={`With ${PARTNER}`} meta={`${kr(pot(m, b.rows).sharedBalance, true)} left in the pot`}
+              end={<Icon name="chev" size={16} color={C.ink3} strong />}
+              onPress={() => {
+                if (params.fromShared === c.id && router.canGoBack()) router.back();
+                else router.push({ pathname: '/shared', params: { cycle: c.id, fromBudgets: c.id } });
+              }} />]}</List>
           : c.real ? <List>{[<NavRow key="plan" href={`/budgets-plan?cycle=${c.id}`} icon="sack" name="Savings" sub={saveLine(toSave(m, c, b))} />]}</List> : null}
         {c.id === m.current?.id ? <BankLine m={m} scope={scope} /> : null}
         <BudgetList m={m} c={c} b={b} scope={scope} />
@@ -273,14 +278,15 @@ function Plan({ m }: { m: Model }) {
   if (!c) return <Screen header={header}><Panel><Empty title="No salary yet" sub="Your first cycle starts when it arrives." /></Panel></Screen>;
   const ifAll = b.salary - b.total;
   const s = toSave(m, c, b);
-  const rows: [string, string][] = [['Salary', kr(s.salary, true)], ['Spent so far', kr(s.spent, true)], ...(s.room > 0 ? [['Left in budgets', kr(s.room, true)] as [string, string]] : []),
-    ['If budgets are used up', ifAll < 0 ? kr(ifAll, true) : `${kr(ifAll, true)} to save`]];
+  const rows: [string, string][] = [['Salary', kr(s.salary, true)], [s.closed ? 'Spent' : 'Spent so far', kr(s.spent, true)]];
+  if (s.room > 0) rows.push(['Reserved for unused budgets', kr(s.room, true)]);
+  rows.push(['Salary minus budget limits', kr(ifAll, true)]);
   return (
     <Screen header={header}>
       <CyclePick m={m} idx={idx} onPick={(id) => router.setParams({ cycle: id })} />
       <Panel style={{ padding: 16, gap: 2 }}>
         <Text style={{ fontFamily: F.num, fontSize: 30, color: s.minor < 0 ? C.over : C.ink }} adjustsFontSizeToFit numberOfLines={1}>{kr(s.minor, true)}</Text>
-        <T k="meta">{s.closed ? 'Saved' : 'To save'}</T>
+        <T k="meta">{s.closed ? 'Saved' : 'Projected savings'}</T>
       </Panel>
       <List>{rows.map(([k, v]) => <Row key={k} title={<T style={{ flexShrink: 1 }}>{k}</T>} end={<T k="num">{v}</T>} />)}</List>
       <Sec>Spent without a budget</Sec>

@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useStore } from '@/core/data/store';
 import type { Tables } from '@/core/data/types';
@@ -161,7 +162,9 @@ function BankSheet({ x, t, onClose }: { x: Item | null; t: Tables; onClose: () =
 }
 
 function Bank({ t }: { t: Tables }) {
-  const [open, setOpen] = useState<{ id: string | null } | null>(null);
+  const { goal } = useLocalSearchParams<{ goal?: string }>();
+  const [open, setOpen] = useState<{ id: string | null } | null>(() =>
+    goal === 'new' ? { id: null } : goal && t.savings_accounts.some((s) => s.id === goal) ? { id: goal } : null);
   const sv = itemsOf(t);
   const row = (x: Item, right: string, sub: string, prog: number | null) => (
     <Row key={x.id} onPress={() => setOpen({ id: x.id })} lead={<Disc icon={x.icon} />}

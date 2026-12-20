@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
@@ -69,7 +70,9 @@ function RuleSheet({ m, rule, onClose }: { m: Model; rule: MerchantRuleRow | nul
 
 function Rules({ m }: { m: Model }) {
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState<MerchantRuleRow | 'new' | null>(null);
+  const { rule } = useLocalSearchParams<{ rule?: string }>();
+  const [open, setOpen] = useState<MerchantRuleRow | 'new' | null>(() =>
+    rule === 'new' ? 'new' : m.t.merchant_category_rules.find((r) => r.id === rule) ?? null);
   const rules = m.t.merchant_category_rules;
   const s = q.trim().toLowerCase();
   const list = s ? rules.filter((r) => `${r.pattern} ${whatOf(r, m)} ${m.meta[r.category_id ?? '']?.label ?? ''} ${r.kind}`.toLowerCase().includes(s)) : rules;

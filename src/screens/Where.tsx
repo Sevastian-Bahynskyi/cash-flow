@@ -4,9 +4,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg';
 import type { Model } from '@/core/data/model';
 import type { TransactionRow } from '@/core/data/types';
-import { addDays, daysBetween, kr, parseYmd, plus, shortDate, todayYmd, ymd } from '@/core/fmt';
+import { addDays, daysBetween, kr, parseYmd, plus, shortDate } from '@/core/fmt';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Empty, Header, Icon, IconBtn, List, NavRow, Panel, Row, Screen, Sec, Seg, T } from '@/ui/kit/ui';
+import { Btn, Empty, Header, Icon, IconBtn, List, Panel, Row, Screen, Sec, Seg, T } from '@/ui/kit/ui';
 import { Gate } from '@/ui/kit/money';
 
 type Per = 'week' | 'cycle' | 'year';
@@ -56,14 +56,14 @@ function Where({ m }: { m: Model }) {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const params = useLocalSearchParams<{ cycle?: string }>();
-  const [per, setPer] = useState<Per>('cycle');
+  const [per, setPer] = useState<Per>(m.current ? 'cycle' : 'week');
   const [back, setBack] = useState(() => {
     const current = m.cycles.findIndex((cycle) => cycle.id === m.current?.id);
     const requested = m.cycles.findIndex((cycle) => cycle.id === params.cycle);
     return requested >= 0 ? Math.max(0, current - requested) : 0;
   });
   const w = useMemo(() => windowFor(m, per, back), [m, per, back]);
-  const first = m.tx[0]?.occurred_on ?? todayYmd();
+  const first = m.tx[0]?.occurred_on ?? m.today;
   const canBack = Boolean(w && w.start > first && windowFor(m, per, back + 1));
   const data = useMemo(() => {
     if (!w) return null;
@@ -90,33 +90,36 @@ function Where({ m }: { m: Model }) {
     const inn = (r: TransactionRow): boolean => r.kind === 'income' && !r.is_shared_topup && !m.linked.has(r.id) && !m.isTransfer(r.category_id);
     // A refund gives spending back, as on the Cycle tab (category rows stay gross).
     const refunds = (xs: TransactionRow[]): number => xs.filter(inn).filter((r) => r.movement === 'refund').reduce((a, r) => a + r.amount_minor, 0);
-    const spent = list.reduce((a, x) => a + x.s, 0) - refunds(rows), lastSpent = [...was.values()].reduce((a, v) => a + v, 0) - refunds(prevRows);
+    const gross = list.reduce((a, x) => a + x.s, 0);
+    const spent = gross - refunds(rows), lastSpent = [...was.values()].reduce((a, v) => a + v, 0) - refunds(prevRows);
     // refunds already lower Spent, so Money in leaves them out
     const income = rows.filter(inn).filter((r) => r.movement !== 'refund').reduce((a, r) => a + r.amount_minor, 0);
-    const days = Math.max(1, daysBetween(w.start, w.endEx < addDays(todayYmd(), 1) ? w.endEx : addDays(todayYmd(), 1)));
+    const days = Math.max(1, daysBetween(w.start, w.endEx < addDays(m.today, 1) ? w.endEx : addDays(m.today, 1)));
     const run: number[] = []; let acc = 0;
     const byDay = new Map<string, number>();
     for (const r of rows) byDay.set(r.occurred_on, (byDay.get(r.occurred_on) ?? 0) + (inn(r) ? r.amount_minor : -m.mine(r)));
     for (let i = 0; i < days; i++) { acc += byDay.get(addDays(w.start, i)) ?? 0; run.push(acc); }
-    return { list, spent, lastSpent, income, run };
+    return { list, gross, spent, lastSpent, income, run };
   }, [m, w]);
 
   const seg = (
     <View style={{ gap: 10 }}>
       <Seg value={per} onChange={(k) => { setPer(k); setBack(0); }} options={[['week', 'Week'], ['cycle', 'Cycle'], ['year', 'Year']]} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: C.surface, borderRadius: 999 }}>
-        <IconBtn name="back" label="Earlier" onPress={() => setBack((b) => b + 1)} disabled={!canBack} />
-        <T k="strong" style={{ flexShrink: 1, paddingHorizontal: 10, textAlign: 'center' }}>{w?.label ?? ''}</T>
-        <IconBtn name="chev" label="Later" onPress={() => setBack((b) => b - 1)} disabled={back === 0} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', maxWidth: '100%', backgroundColor: C.surface, borderRadius: 999 }}>
+          <IconBtn name="back" label="Earlier" onPress={() => setBack((b) => b + 1)} disabled={!canBack} />
+          <T k="strong" style={{ flexShrink: 1, paddingHorizontal: 10, textAlign: 'center' }}>{w?.label ?? ''}</T>
+          <IconBtn name="chev" label="Later" onPress={() => setBack((b) => b - 1)} disabled={back === 0} />
+        </View>
+        {w ? <Btn kind="link" icon="map" label="Map" accessibilityLabel="Spending map" onPress={() => router.push({ pathname: '/map', params: { from: w.start, until: w.endEx } })} /> : null}
       </View>
     </View>
   );
   // the last day shown: the period's last day, or today while it runs
-  const lastDay = w ? ymd(new Date(Math.min(parseYmd(addDays(w.endEx, -1)).getTime(), Date.now()))) : '';
-  const header = <Header back title="Where it went" sub={w ? `${shortDate(w.start)} – ${shortDate(lastDay)}` : undefined} />;
-  const mapRow = <List>{[<NavRow key="map" href={w ? `/map?from=${w.start}&until=${w.endEx}` : '/map'} icon="map" name="Spending map" sub={w ? `Where you paid in ${w.label}` : 'Where you paid'} />]}</List>;
-  if (!w || !data) return <Screen header={header}>{seg}<Panel><Empty title="Nothing yet" /></Panel>{w ? mapRow : null}</Screen>;
-  const { list, spent, lastSpent, income, run } = data;
+  const lastDay = w && w.endEx <= m.today ? addDays(w.endEx, -1) : m.today;
+  const header = <Header back wrapTitle title="Spending breakdown" sub={w ? `${shortDate(w.start)} – ${shortDate(lastDay)}` : undefined} />;
+  if (!w || !data) return <Screen header={header}>{seg}<Panel><Empty title="No salary cycles yet" sub="Choose Week or Year to see spending." /></Panel></Screen>;
+  const { list, gross, spent, lastSpent, income, run } = data;
   const leftOver = income - spent;
   const diff = spent - lastSpent;
   const max = Math.max(1, ...list.map((x) => Math.max(x.s, x.l)));
@@ -127,11 +130,15 @@ function Where({ m }: { m: Model }) {
   return (
     <Screen header={header}>
       {seg}
-      {!spent ? <Panel><Empty title={`Nothing spent in ${w.label}`} /></Panel> : <>
-        <Text style={{ fontFamily: F.title, fontSize: 26, lineHeight: 31, color: C.ink, marginTop: 6 }}>{`${kr(spent, true)} spent`}</Text>
-        {w.prev && lastSpent ? <T k="meta">{`${kr(Math.abs(diff), true)} ${diff >= 0 ? 'more' : 'less'} than ${w.prevLabel}`}</T> : null}
-        <Waffle list={list} spent={spent} />
-        <Panel style={{ padding: 16, gap: 16 }}>{list.map((x) => (
+      {!gross && !spent ? <Panel><Empty title={`Nothing spent in ${w.label}`} /></Panel> : <>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ fontFamily: F.title, fontSize: 26, lineHeight: 31, color: C.ink }}>{`${kr(spent, true)} spent`}</Text>
+          <Btn kind="link" label="Transactions" onPress={() => router.push({ pathname: '/spending-transactions', params: { from: w.start, until: w.endEx } })} />
+        </View>
+        {w.prev && lastSpent ? <T k="meta">{diff ? `${word(diff)} than ${w.prevLabel}` : `The same as ${w.prevLabel}`}</T> : null}
+        {gross !== spent ? <T k="meta">{`${kr(gross, true)} in purchases before ${kr(gross - spent, true)} in refunds`}</T> : null}
+        {gross ? <Waffle list={list} spent={gross} /> : null}
+        {list.length ? <Panel style={{ padding: 16, gap: 16 }}>{list.map((x) => (
           <View key={x.id} style={{ gap: 6 }}>
             <Row lead={<Icon name={x.icon} size={20} color={x.color} />}
               title={x.name} end={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><T k="num">{kr(x.s, true)}</T><Icon name="chev" size={15} color={C.ink3} /></View>}
@@ -142,9 +149,8 @@ function Where({ m }: { m: Model }) {
             </View>
             {w.prev ? <T k="meta">{!x.l ? `Nothing in ${w.prevLabel}` : x.s === x.l ? `The same as ${w.prevLabel}` : `${word(x.s - x.l)} than ${w.prevLabel}, ${kr(x.l, true)}`}</T> : null}
           </View>
-        ))}</Panel>
+        ))}</Panel> : null}
       </>}
-      {mapRow}
       {per !== 'week' ? <>
       <Sec>Money in and out</Sec>
       <List>{([['Money in', plus(income, true), C.in], ['Spent', kr(spent, true)], [per === 'cycle' ? (back === 0 ? 'Left so far' : 'Saved') : 'Left over', leftOver > 0 ? plus(leftOver, true) : kr(leftOver, true), leftOver < 0 ? C.over : undefined]] as [string, string, string?][]).map(([k, v, color]) => (

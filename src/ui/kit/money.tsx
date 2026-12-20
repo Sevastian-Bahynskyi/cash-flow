@@ -12,9 +12,10 @@ import { dayLabel, kr, minorToInput, parseAmount, shortDate, todayYmd } from '@/
 import { SharedRing } from '@/ui/aura/SharedRing';
 import type { CategoryOption } from '@/core/domain/categories-types';
 import { C, F, tint } from './theme';
-import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
+import { Btn, Disc, Divider, Empty, Field, Icon, List, outcome, Panel, Press, Row, Sec, Seg, Sheet, SheetHero, T, useToast } from './ui';
 import { DeleteAsk } from './forms';
-import { countryName, flag } from '@/core/domain/trips';
+import { countryName, flag, isPurchase } from '@/core/domain/trips';
+import { dates, useTrips } from '@/screens/TripsKit';
 import { DebtSheet, LinkToDebt, debtTitle } from '@/screens/Debts';
 
 /* whose money a row is (two people, two colours) */
@@ -44,8 +45,9 @@ function LogoDisc({ uri, icon, color, children }: { uri: string; icon: string; c
   );
 }
 
-export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: TransactionRow; m: Model; onOpen: (t: TransactionRow) => void; current?: boolean; categoryId?: string; scope?: Scope }) {
+export function TxRow({ t, m, onOpen, current, categoryId, scope, personalOnly, showDate, travelId }: { t: TransactionRow; m: Model; onOpen: (t: TransactionRow) => void; current?: boolean; showDate?: boolean; categoryId?: string; scope?: Scope; personalOnly?: boolean; travelId?: string }): React.JSX.Element {
   const { fontScale } = useWindowDimensions();
+  if (travelId && !t.trip_id && m.splitsOf.has(t.id)) categoryId = travelId;
   const w = whoOf(t);
   const meta = m.meta[t.category_id ?? ''];
   const foreign = t.currency_code !== 'DKK' ? `, ${kr(t.original_amount_minor, false, t.currency_code)}` : '';
@@ -60,22 +62,27 @@ export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: Transac
     discInk = meta?.color;
     sub = (meta?.name ?? 'Income') + foreign; amount = `+${kr(t.amount_minor)}`; color = C.in; small = small ?? 'In';
   } else {
-    const more = m.splitsOf.get(t.id)?.length ?? 0;
-    sub = (meta?.name ?? 'No category') + (more ? ` and ${more} more` : '') + foreign; amount = kr(t.amount_minor);
-    const category = categoryId ? m.byId.get(categoryId) : undefined;
-    discInk = (category ?? m.byId.get(t.category_id ?? ''))?.color;
-    if (categoryId) {
-      sub = category?.name ?? 'Uncategorized';
-      amount = kr(m.spendingIn(t, categoryId, scope));
-      if (more) small = small ?? `of ${kr(t.amount_minor)}`;
-      icon = category?.icon ?? 'other';
-    }
+    const splits = m.splitsOf.get(t.id);
+    const parts = splits?.length && !categoryId && (personalOnly || scope === 'shared')
+      ? m.portions(t, scope).filter((p) => p.minor > 0 && (!personalOnly || !p.shared)) : [];
+    const id = categoryId ?? (parts.length ? parts[0]!.category_id : t.category_id);
+    const category = m.meta[id ?? ''];
+    const more = categoryId ? 0 : parts.length ? parts.length - 1 : splits?.length ?? 0;
+    sub = (category?.name ?? (categoryId ? 'Uncategorized' : 'No category')) + (more ? ` and ${more} more` : '') + foreign;
+    icon = category?.icon ?? 'other';
+    discInk = category?.color;
+    const part = categoryId ? listSpend(m, t, categoryId, scope, personalOnly)
+      : parts.length ? parts.reduce((sum, p) => sum + p.minor, 0) : t.amount_minor;
+    amount = kr(part);
+    if (part !== t.amount_minor) small = `of ${kr(t.amount_minor)}${pending ? ' · Pending' : ''}`;
   }
   if (t.needs_review) small = small ? `${small}, to check` : 'To check';
   if (!categoryId && m.sharedSome(t) && w !== 'moved' && w !== 'annain' && w !== 'own') {
-    sub = `${w === 'shared' ? 'Shared' : 'Partly shared'}, ${sub}`;
+    const mixed = !t.shared || m.splitsOf.get(t.id)?.some((p) => !p.shared);
+    sub = `${mixed ? 'Partly shared' : 'Shared'}, ${sub}`;
   }
-  const ring = w === 'shared' && !m.isTransfer(t.category_id) && !t.counterparty_person_id ? <View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View> : null;
+  if (showDate) sub = `${shortDate(t.occurred_on)} · ${sub}`;
+  const ring = !personalOnly && (w === 'shared' || (scope === 'shared' && m.sharedSome(t))) && !t.is_shared_topup && !m.isTransfer(t.category_id) && !t.counterparty_person_id ? <View style={{ position: 'absolute', left: -5, top: -5 }}><SharedRing size={50} /></View> : null;
   const logo = w === 'moved' || w === 'annain' || w === 'own' || t.counterparty_person_id ? null : m.logoOf(t.name);
   return (
     <Row
@@ -90,16 +97,29 @@ export function TxRow({ t, m, onOpen, current, categoryId, scope }: { t: Transac
   );
 }
 
-export function listSpend(m: Model, t: TransactionRow, categoryId?: string, scope?: Scope): number {
+export function listSpend(m: Model, t: TransactionRow, categoryId?: string, scope?: Scope, personalOnly = false, travelId?: string): number {
+  if (travelId && !t.trip_id) return m.spendingIn(t, travelId, scope);
+  if (personalOnly && m.sharedSome(t)) {
+    return m.portions(t).reduce((sum, p) => {
+      if (p.shared) return sum;
+      const matches = !categoryId || (categoryId === 'uncategorized' ? !m.parentOf(p.category_id) : p.category_id === categoryId || m.parentOf(p.category_id)?.id === categoryId);
+      return matches ? sum + p.minor : sum;
+    }, 0);
+  }
   if (categoryId) return m.spendingIn(t, categoryId, scope);
   return scope === 'shared' ? m.portions(t, scope).reduce((sum, p) => sum + p.minor, 0) : m.mine(t);
 }
 
 /** Day groups with each day's spending, newest first. */
-export function DayList({ rows, m, onOpen, categoryId, scope }: { rows: TransactionRow[]; m: Model; onOpen: (t: TransactionRow) => void; categoryId?: string; scope?: Scope }) {
-  const days = [...new Set(rows.map((t) => t.occurred_on))].map((d) => {
-    const items = rows.filter((t) => t.occurred_on === d);
-    return { d, items, personal: !categoryId && scope !== 'shared' && items.some(m.sharedSome), tot: items.reduce((a, t) => a + listSpend(m, t, categoryId, scope), 0) };
+export function DayList({ rows, m, onOpen, categoryId, scope, personalOnly, travelId }: { rows: TransactionRow[]; m: Model; onOpen: (t: TransactionRow) => void; categoryId?: string; scope?: Scope; personalOnly?: boolean; travelId?: string }): React.JSX.Element {
+  const byDay = new Map<string, TransactionRow[]>();
+  for (const t of rows) {
+    const items = byDay.get(t.occurred_on);
+    if (items) items.push(t);
+    else byDay.set(t.occurred_on, [t]);
+  }
+  const days = [...byDay].map(([d, items]) => {
+    return { d, items, personal: !categoryId && scope !== 'shared' && items.some(m.sharedSome), tot: items.reduce((a, t) => a + listSpend(m, t, categoryId, scope, personalOnly, travelId), 0) };
   });
   // Each day's spend as a thin bar against a typical heavy day (the 90th percentile), so one rent day doesn't flatten the rest.
   const sorted = days.map((x) => x.tot).filter(Boolean).sort((a, z) => a - z);
@@ -113,7 +133,7 @@ export function DayList({ rows, m, onOpen, categoryId, scope }: { rows: Transact
           {tot > 0 ? <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.track }}><View style={{ width: `${Math.min(100, (100 * tot) / top)}%`, height: 4, borderRadius: 2, backgroundColor: C.ink3 }} /></View> : <View style={{ flex: 1 }} />}
           {tot ? <T k="num" style={{ fontSize: 14, color: C.ink2 }}>{personal ? 'Yours ' : ''}{kr(tot)}</T> : null}
         </View>
-        <List>{items.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={onOpen} categoryId={categoryId} scope={scope} />)}</List>
+        <List>{items.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={onOpen} categoryId={categoryId} scope={scope} personalOnly={personalOnly} travelId={travelId} />)}</List>
       </View>
     ))}</>
   );
@@ -123,35 +143,49 @@ export const hhmm = (iso: string): string => new Intl.DateTimeFormat(undefined, 
 const DAY = 86_400_000;
 
 /** Bank sync health: quiet "Synced 08:12"; amber when old, failing, or the bank consent ends within 14 days. */
-export function SyncLine({ onBankScreen = false }: { onBankScreen?: boolean }): React.JSX.Element | null {
-  const { tables, sync, syncing, error, reload } = useStore();
+export function SyncLine({ onBankScreen = false, compact = false }: { onBankScreen?: boolean; compact?: boolean }): React.JSX.Element | null {
+  const { tables, sync, syncing, syncResult, error, reload } = useStore();
+  const syncFailed = syncResult === 'failed';
   const router = useRouter();
-  if (error) return <Panel style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}><T k="note" style={{ flex: 1, color: C.over }}>{error}</T><Btn kind="link" label="Retry" onPress={() => void reload()} /></Panel>;
+  if (error) return <Panel style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}><T k="note" style={{ flex: 1, color: C.over }}>{error}</T><Btn kind="link" label="Retry" busy={syncing} onPress={() => void (syncFailed ? sync() : reload())} /></Panel>;
   if (!tables?.bank_accounts.length) return null;
-  const last = tables.bank_accounts.map((a) => a.last_synced_at).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
+  const account = tables.bank_accounts.find((a) => a.last_error) ?? [...tables.bank_accounts].sort((a, b) => (a.last_synced_at ?? '').localeCompare(b.last_synced_at ?? ''))[0]!;
+  const last = account.last_synced_at;
   const age = last ? Date.now() - Date.parse(last) : Infinity;
-  const failing = tables.sync_runs[0]?.ok === false || tables.bank_accounts.some((a) => a.last_error);
+  const failing = syncFailed || tables.sync_runs[0]?.ok === false || Boolean(account.last_error);
   const ends = tables.bank_connections.map((c) => c.valid_until).sort()[0];
   const consentDays = ends ? Math.floor((Date.parse(ends) - Date.now()) / DAY) : null;
   const renew = consentDays !== null && consentDays < 14;
-  const text = syncing ? 'Syncing…'
-    : last && age > 3 * DAY ? `Not synced for ${Math.floor(age / DAY)} days. Bank history older than 90 days can’t be fetched later.`
-    : failing ? `Sync is failing${last ? `. Last synced ${dayLabel(last.slice(0, 10)).toLowerCase()} at ${hhmm(last)}` : ''}.`
-    : age > DAY && last ? `Last synced ${dayLabel(last.slice(0, 10)).toLowerCase()} at ${hhmm(last)}`
-    : last ? `Synced ${hhmm(last)}` : 'Not synced yet';
+  const renewal = renew ? consentDays < 0 ? 'Bank access expired' : consentDays === 0 ? 'Bank access ends today' : `Bank access ends in ${consentDays} ${consentDays === 1 ? 'day' : 'days'}` : '';
+  const accountLabel = tables.bank_accounts.length > 1 && account.name ? `${account.name} · ` : '';
+  const status = syncing ? 'Syncing…'
+    : failing ? `${account.last_error ? accountLabel : ''}Couldn’t sync with the bank`
+    : last && age > 3 * DAY ? `${accountLabel}Not synced for ${Math.floor(age / DAY)} days${compact ? '' : '. Bank history older than 90 days can’t be fetched later.'}`
+    : age > DAY && last ? `${accountLabel}Last synced ${dayLabel(last.slice(0, 10)).toLowerCase()} at ${hhmm(last)}`
+    : last ? `Synced ${hhmm(last)}` : `${accountLabel}Not synced yet`;
+  const text = !syncing && syncResult === 'recent' ? `${status} · Bank refresh limited to once every 15 minutes` : status;
   const amber = !syncing && (age > DAY || failing);
+  if (compact) return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
+      <Press accessibilityRole="button" accessibilityLabel={`${text}. ${renewal || 'Accounts and sync'}`} onPress={() => router.push('/bank')} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
+        <T k="note" style={{ color: amber ? C.ahead : C.ink3 }}>{text}</T>
+        {renew ? <T k="note" style={{ color: C.ahead }}>{renewal} · Renew ›</T> : null}
+      </Press>
+      <Btn kind="link" label={failing ? 'Retry sync' : 'Sync now'} busy={syncing} onPress={() => void sync()} />
+    </View>
+  );
   return (
     <>
       {renew && !onBankScreen ? (
         <Panel style={{ padding: 14, gap: 10 }}>
-          <T k="strong" style={{ color: C.ahead }}>{consentDays < 0 ? 'Bank access expired.' : consentDays === 0 ? 'Bank access ends today.' : `Bank access ends in ${consentDays} ${consentDays === 1 ? 'day' : 'days'}.`}</T>
+          <T k="strong" style={{ color: C.ahead }}>{renewal}.</T>
           <T k="note">Renew access to keep syncing transactions.</T>
           <Btn label="Renew" onPress={() => router.push('/bank' as never)} />
         </Panel>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
         <T k="note" style={{ flex: 1, color: amber ? C.ahead : C.ink3 }}>{text}</T>
-        {!syncing ? <Btn kind="link" label="Sync now" onPress={() => void sync()} /> : <ActivityIndicator color={C.ink3} />}
+        {!syncing ? <Btn kind="link" label={failing ? 'Retry sync' : 'Sync now'} onPress={() => void sync()} /> : <ActivityIndicator color={C.ink3} />}
       </View>
     </>
   );
@@ -171,18 +205,23 @@ export function Gate({ children }: { children: (m: Model) => ReactNode }) {
 }
 
 /* the transaction detail and its actions: one sheet for every list */
-const DetailCtx = createContext<(t: TransactionRow) => void>(() => undefined);
-export const useDetail = () => useContext(DetailCtx);
-export function DetailProvider({ children }: { children: ReactNode }) {
-  const [id, setId] = useState<string | null>(null);
-  const open = useCallback((t: TransactionRow) => setId(t.id), []);
-  return <DetailCtx.Provider value={open}>{children}{id ? <Detail id={id} onClose={() => setId(null)} /> : null}</DetailCtx.Provider>;
+type Intent = 'cat' | 'split';
+type OpenDetail = (t: TransactionRow, intent?: Intent) => void;
+const DetailCtx = createContext<OpenDetail>(() => undefined);
+export const useDetail = (): OpenDetail => useContext(DetailCtx);
+export function DetailProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  const [selection, setSelection] = useState<{ id: string; intent?: Intent } | null>(null);
+  const open = useCallback<OpenDetail>((t, intent) => setSelection({ id: t.id, intent }), []);
+  return <DetailCtx.Provider value={open}>{children}{selection ? <Detail {...selection} onClose={() => setSelection(null)} /> : null}</DetailCtx.Provider>;
 }
 
-function Detail({ id, onClose }: { id: string; onClose: () => void }) {
+function Detail({ id, intent, onClose }: { id: string; intent?: Intent; onClose: () => void }) {
   const m = useModel();
   const t = m?.tx.find((x) => x.id === id);
   if (!m || !t) return null;
+  const editable = !t.is_shared_topup && t.movement !== 'moved' && t.movement !== 'ignore' && t.movement !== 'topup';
+  if (intent === 'cat' && editable) return <CategoryPick t={t} m={m} onClose={onClose} />;
+  if (intent === 'split' && editable && t.kind === 'expense' && !(t.movement === 'person' && m.isTransfer(t.category_id))) return <PartsSheet t={t} m={m} onClose={onClose} />;
   return <Sheet open onClose={onClose} title={t.is_shared_topup || t.movement === 'moved' ? 'Moved' : t.kind === 'income' ? 'Money in' : 'Expense'}><DetailBody t={t} m={m} onDone={onClose} /></Sheet>;
 }
 
@@ -236,35 +275,51 @@ export function CategoryTree({ m, options, selected, disabled, onPick }: { m: Mo
   );
 }
 
-function CategoryPick({ t, m, onClose }: { t: TransactionRow; m: Model; onClose: () => void }) {
+function SearchCategories({ m, options, selected, disabled, onPick }: React.ComponentProps<typeof CategoryTree>) {
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const matches = options.filter((o) => words.every((word) => o.searchKey.includes(word)));
+  return (
+    <>
+      <Field label="Find a category" placeholder="Search categories" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />
+      {matches.length ? <CategoryTree m={m} options={matches} selected={selected} onPick={onPick} disabled={disabled} /> : <Empty title="No matching categories" />}
+    </>
+  );
+}
+
+function CategoryPick({ t, m, onClose, onSaved = onClose }: { t: TransactionRow; m: Model; onClose: () => void; onSaved?: () => void }) {
   const store = useStore();
   const toast = useToast();
   const [mode, setMode] = useState<'once' | 'always'>('once');
   const [busy, setBusy] = useState(false);
   const key = t.merchant_key ?? normalizeMerchantLookupKey(t.name);
   const income = t.kind === 'income';
-  const same = m.tx.filter((x) => x.id !== t.id && x.needs_review && x.merchant_key && x.merchant_key === t.merchant_key);
+  const [error, setError] = useState<string | null>(null);
+  const same = m.inbox.filter((x) => x.id !== t.id && x.kind === t.kind && x.merchant_key === key && !x.trip_id && !x.is_shared_topup && !m.linked.has(x.id) && m.parentOf(x.category_id)?.name.toLowerCase() !== 'travel');
   // A pick on a trip, or a Travel category, is about this trip; never make it a rule for home.
-  const onTrip = Boolean((t as { trip_id?: string }).trip_id);
+  const onTrip = Boolean(t.trip_id);
   // is_salary stays as the sync set it: flipping it on an existing row would start a cycle without its budgets.
   const choose = async (o: { id: string; name: string }): Promise<void> => {
-    setBusy(true);
+    setBusy(true); setError(null);
+    let saved = false;
     try {
       await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: o.id, needs_review: false, reason_source: 'you', reason: `You chose ${o.name}`, confidence: 1 }).eq('id', t.id));
+      saved = true;
       const userId = store.userId;
       const rule = mode === 'always' && !onTrip && m.parentOf(o.id)?.name.toLowerCase() !== 'travel' && userId;
       if (rule) {
         await write(store, ['merchant_category_rules'], () => supabase.from('merchant_category_rules').upsert({ user_id: userId, match_target: 'normalized_merchant', match_type: 'exact', pattern: key, kind: t.kind, canonical_merchant: t.name, category_id: o.id, is_shared_topup: false, is_blocked: false, priority: 300, source: 'manual' }, { onConflict: 'user_id,kind,match_target,match_type,pattern' }));
-        if (same.length) await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: o.id, needs_review: false, reason_source: 'rule', reason: `Your rule: ${t.name}`, confidence: 1 }).in('id', same.map((x) => x.id)));
+        if (same.length) await write(store, ['transactions'], () => supabase.from('transactions').update({ category_id: o.id, needs_review: false, reason_source: 'rule', reason: `Your rule: ${t.name}`, confidence: 1 }).in('id', same.map((x) => x.id)).eq('needs_review', true).eq('kind', t.kind).is('trip_id', null));
       }
-      toast(rule ? `${t.name} always goes to ${o.name}` : `${t.name} is now in ${o.name}`); onClose();
-    } catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
+      toast(rule ? `${t.name} always goes to ${o.name}` : `${t.name} is now in ${o.name}`); onSaved();
+    } catch (e) { setError(saved ? 'Category saved. Couldn’t apply the rule to every transaction. Try again.' : e instanceof Error ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   return (
     <Sheet open onClose={onClose} title={`Category for ${t.name}`}>
-      {onTrip ? null : <Seg value={mode} onChange={setMode} options={[['once', 'Just this one'], ['always', 'Always']]} />}
-      {mode === 'always' ? <T k="note" style={{ paddingHorizontal: 4 }}>{t.name} goes here every time{same.length ? `, and ${same.length} more in the Inbox` : ''}.</T> : null}
-      <CategoryTree m={m} disabled={busy} selected={t.category_id} onPick={(o) => void choose({ id: o.id, name: o.name })}
+      {onTrip || !key ? null : <Seg value={mode} onChange={setMode} options={[['once', 'Just this one'], ['always', 'Always']]} />}
+      {mode === 'always' ? <T k="note" style={{ paddingHorizontal: 4 }}>Applies to future {income ? 'payments from' : 'purchases at'} {t.name}{same.length ? ` and ${same.length} more in the Inbox` : ''}.</T> : null}
+      {error ? <T k="note" style={{ color: C.over }}>{error}</T> : null}
+      <SearchCategories m={m} disabled={busy} selected={t.category_id} onPick={(o) => void choose({ id: o.id, name: o.name })}
         // Travel is about one trip, so it never becomes an Always rule and is not offered there
         options={m.options.filter((o) => (income ? o.parentName.toLowerCase() === 'income' && o.parentId !== o.id : o.parentName.toLowerCase() !== 'income' && (mode === 'once' || o.parentName.toLowerCase() !== 'travel')))} />
     </Sheet>
@@ -283,51 +338,56 @@ function PartsSheet({ t, m, onClose }: { t: TransactionRow; m: Model; onClose: (
   const [cat, setCat] = useState<string | null>(null);
   const [whose, setWhose] = useState<'mine' | 'shared'>(t.shared ? 'shared' : 'mine');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const left = t.amount_minor - used;
   const v = parseAmount(amount);
   const bad = v === null || v <= 0 || v >= left;
-  const reset = (): void => { setEdit(null); setAmount(''); setCat(null); setWhose(t.shared ? 'shared' : 'mine'); };
+  const reset = (): void => { setEdit(null); setAmount(''); setCat(null); setWhose(t.shared ? 'shared' : 'mine'); setError(null); };
   const open = (id: string): void => {
     const x = parts.find((p) => p.id === id);
-    if (!x) return;
+    if (!x || busy) return;
+    setError(null);
     setEdit(id); setAmount(minorToInput(x.amount_minor)); setCat(x.category_id); setWhose(x.shared ? 'shared' : 'mine');
   };
   const run = async (label: string, go: () => PromiseLike<{ error: { message: string } | null }>): Promise<void> => {
-    setBusy(true);
+    setBusy(true); setError(null);
     try { await write(store, ['transaction_splits'], go); reset(); toast(label); }
-    catch (e) { toast(e instanceof Error ? e.message : 'Not saved.', undefined, 'error'); } finally { setBusy(false); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const save = async (): Promise<void> => {
-    if (bad || !cat || !store.userId) return;
+    if (bad || !cat) return;
     const row = { category_id: cat, amount_minor: v, shared: whose === 'shared' };
     await run('Part saved', () => (edit ? supabase.from('transaction_splits').update(row).eq('id', edit) : supabase.from('transaction_splits').insert({ ...row, user_id: store.userId, transaction_id: t.id })));
   };
   const name = (id: string | null): string => m.meta[id ?? '']?.label ?? 'No category';
   const whoseOf = (shared: boolean): string => (shared ? `Shared with ${PARTNER}` : 'Yours');
   return (
-    <Sheet open onClose={onClose} title="Parts">
+    <Sheet open onClose={onClose} title="Split purchase">
       <SheetHero amount={kr(t.amount_minor)} line={t.name} />
       <List>{[
         ...parts.map((x) => <Row key={x.id} selected={x.id === edit} onPress={() => open(x.id)} lead={<Disc icon={m.meta[x.category_id]?.icon ?? 'tag'} color={m.meta[x.category_id]?.color} />} title={name(x.category_id)} meta={whoseOf(x.shared)} end={<T k="num">{kr(x.amount_minor)}</T>} />),
         <Row key="rest" lead={<Disc icon={m.meta[t.category_id ?? '']?.icon ?? 'tag'} color={m.meta[t.category_id ?? '']?.color} />} title={name(t.category_id)} meta={`The rest, ${whoseOf(t.shared).toLowerCase()}`} end={<T k="num">{kr(t.amount_minor - parts.reduce((a, x) => a + x.amount_minor, 0))}</T>} />,
       ]}</List>
       <Sec>{editing ? 'Change this part' : 'Add a part'}</Sec>
-      <Field label="Amount" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} placeholder="300" error={amount && v === null ? 'Type an amount, like 1500 or 89,50.' : amount && bad ? `Only ${kr(left)} left.` : null} />
-      {cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[cat]?.icon ?? 'tag'} color={m.meta[cat]?.color} />} title={name(cat)} meta="Tap to change" onPress={() => setCat(null)} />]}</List>
-        : <CategoryTree m={m} selected={cat} onPick={(o) => setCat(o.id)} options={m.options.filter((o) => o.parentName.toLowerCase() !== 'income')} />}
+      <Field label="Amount" keyboardType="decimal-pad" editable={!busy} value={amount} onChangeText={setAmount} placeholder="300" hint={v && !bad ? `${kr(left - v)} stays in ${name(t.category_id)}.` : undefined} error={amount && v === null ? 'Type an amount, like 1500 or 89,50.' : amount && bad ? `Enter more than zero and less than ${kr(left)}.` : null} />
       <Seg value={whose} onChange={setWhose} options={[['mine', 'Yours'], ['shared', `Shared with ${PARTNER}`]]} />
-      <Btn label={editing ? 'Save' : `Add ${v && !bad ? kr(v) : 'part'}`} disabled={bad || !cat} busy={busy} onPress={() => void save()} />
+      {cat ? <List>{[<Row key="c" lead={<Disc icon={m.meta[cat]?.icon ?? 'tag'} color={m.meta[cat]?.color} />} title={name(cat)} meta="Tap to change" onPress={() => setCat(null)} />]}</List>
+        : <SearchCategories m={m} selected={cat} onPick={(o) => setCat(o.id)} options={m.options.filter((o) => o.parentName.toLowerCase() !== 'income')} />}
+      {error ? <T k="note" style={{ color: C.over }}>{error}</T> : null}
+      {cat ? <Btn label={editing ? 'Save' : `Add ${v && !bad ? kr(v) : 'part'}`} disabled={bad} busy={busy} onPress={() => void save()} /> : null}
       {editing ? <Btn kind="ghost" label="Remove this part" disabled={busy} onPress={() => void run('Part removed', () => supabase.from('transaction_splits').delete().eq('id', editing.id))} /> : null}
       {editing ? <Btn kind="link" label="Cancel" onPress={reset} /> : null}
     </Sheet>
   );
 }
 
-export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDone?: () => void }) {
+export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDone?: () => void }): React.JSX.Element {
   const store = useStore();
   const toast = useToast();
+  const trips = useTrips();
+  const [tripError, setTripError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pick, setPick] = useState<null | 'cat' | 'split' | 'debt'>(null);
+  const [pick, setPick] = useState<null | Intent | 'debt' | 'trip'>(null);
   const [raw, setRaw] = useState(false);
   const w = whoOf(t);
   const meta = m.meta[t.category_id ?? ''];
@@ -344,11 +404,16 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
   // Where it was bought, its trip (and its usual category when the trip moved it), and its debt.
   const place = m.placeOf(t);
   const where = place && !place.online && place.country_iso ? `${flag(place.country_iso)} ${place.city ? `${place.city}, ` : ''}${countryName(place.country_iso)}` : null;
-  const onTrip = (t as { trip_id?: string }).trip_id;
-  // counted in the trip by hand (a booking made before it): leaving it out also drops the link
-  const linkedRaw = Boolean(onTrip && (m.t.transactions.find((r) => r.id === t.id) as { trip_id?: string | null } | undefined)?.trip_id);
-  // Any purchase inside a trip's dates can be counted in or left out of it.
-  const trip = onTrip ? m.t.trips.find((x) => x.id === onTrip) : t.kind === 'expense' && !t.counterparty_person_id && !t.is_shared_topup ? m.tripOf(t) : null;
+  const onTrip = t.trip_id;
+  const eligible = isPurchase(t) && !m.isTransfer(t.category_id) && !m.linked.has(t.id);
+  const trip = onTrip || eligible ? m.tripOf(t) : null;
+  const laterTrips = eligible && !onTrip ? m.t.trips.filter((x) => x.start_on > t.occurred_on).sort((a, b) => a.start_on.localeCompare(b.start_on)) : [];
+  const linkTrip = async (id: string, name: string): Promise<void> => {
+    setTripError(null);
+    const error = await trips.link(t.id, id, `Added to ${name}`);
+    if (error) setTripError(error);
+    else setPick(null);
+  };
   const [debtOpen, setDebtOpen] = useState(false);
   const home = (t as { home_category_id?: string | null }).home_category_id;
   const debt = m.linked.has(t.id) ? m.debts.find((d) => d.events.some((e) => e.transaction_id === t.id)) : undefined;
@@ -388,12 +453,13 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
         </Panel>
       ) : null}
       <List>{[
-        !neutral && !t.needs_review ? <Row key="c" lead={<Disc icon="tag" />} title="Change category" onPress={() => setPick('cat')} /> : null,
+        !neutral && !t.needs_review ? <Row key="c" lead={<Disc icon="tag" />} title="Change category" meta={meta?.label} onPress={() => setPick('cat')} /> : null,
         !neutral && !toPerson && t.kind === 'expense' ? <Row key="s" lead={<Disc icon="split" />} title={splits.length ? 'Change parts' : 'Split into parts'} meta={splits.length ? undefined : `Another category, or shared with ${PARTNER}`} onPress={() => setPick('split')} /> : null,
-        trip && onTrip ? <Row key="t" disabled={busy} lead={<Disc icon="plane" />} title="Not part of the trip" meta={`It goes back to ${home && m.meta[home] ? m.meta[home].label : 'its own category'}`}
-          onPress={() => void act('Left out of the trip', () => supabase.from('transactions').update({ trip_exclude: true, trip_include: false, ...(linkedRaw ? { trip_id: null } : {}) }).eq('id', t.id))} /> : null,
+        trip && onTrip ? <Row key="t" disabled={busy || trips.busy} lead={<Disc icon="plane" />} title={`Remove from ${trip.name}`} meta={`It goes back to ${home && m.meta[home] ? m.meta[home].label : 'its own category'}`}
+          onPress={() => void trips.link(t.id, null, 'Left out of the trip').then(trips.say)} /> : null,
         trip && !onTrip ? <Row key="t2" disabled={busy} lead={<Disc icon="plane" />} title={`Count it in ${trip.name}`}
           onPress={() => void act(`Counted in ${trip.name}`, () => supabase.from('transactions').update({ trip_exclude: false, trip_include: true }).eq('id', t.id))} /> : null,
+        laterTrips.length ? <Row key="booking" disabled={busy || trips.busy} lead={<Disc icon="plane" />} title={trip ? 'Add to a later trip' : 'Add to trip'} onPress={() => { setTripError(null); setPick('trip'); }} /> : null,
         debt ? <Row key="dd" lead={<Disc icon={debt.kind === 'loan' ? 'loan' : 'owed'} />} title="See the debt" meta={debtTitle(debt)} onPress={() => setDebtOpen(true)} /> : null,
         t.counterparty_person_id && !debt ? <Row key="d" lead={<Disc icon="owed" />} title="Add to a debt" meta="Lent, borrowed or paid back" onPress={() => setPick('debt')} /> : null,
         t.source !== 'bank' && t.kind === 'expense' && !t.is_shared_topup ? (
@@ -411,8 +477,15 @@ export function DetailBody({ t, m, onDone }: { t: TransactionRow; m: Model; onDo
         </Panel>
       ) : null}
       {t.bank_transaction_id ? (raw ? <BankTextRows id={t.bank_transaction_id} /> : <Btn kind="link" label="Show the bank’s text" onPress={() => setRaw(true)} />) : null}
-      {pick === 'cat' ? <CategoryPick t={t} m={m} onClose={() => { setPick(null); onDone?.(); }} /> : null}
+      {pick === 'cat' ? <CategoryPick t={t} m={m} onClose={() => setPick(null)} onSaved={() => { setPick(null); onDone?.(); }} /> : null}
       {pick === 'split' ? <PartsSheet t={t} m={m} onClose={() => setPick(null)} /> : null}
+      {pick === 'trip' ? (
+        <Sheet open onClose={() => setPick(null)} title="Add to trip">
+          <T k="note">Count this purchase in the trip total. Travel dates stay the same.</T>
+          {tripError ? <T k="note" style={{ color: C.over }}>{tripError}</T> : null}
+          <List>{laterTrips.map((x) => <Row key={x.id} disabled={trips.busy} lead={<Disc icon="plane" />} title={x.name} meta={dates(x.start_on, x.end_on)} onPress={() => void linkTrip(x.id, x.name)} />)}</List>
+        </Sheet>
+      ) : null}
       {pick === 'debt' ? <LinkToDebt m={m} t={t} onClose={() => setPick(null)} /> : null}
       {debtOpen && debt ? <DebtSheet m={m} debt={debt} onClose={() => setDebtOpen(false)} /> : null}
     </>

@@ -1,6 +1,7 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
 import { normalizeTransferPersonName } from '@/core/domain/rows';
@@ -11,7 +12,7 @@ import { applyEvent, DEBT_TABLES, debtSuggestions, eventKindFor, totalsOf, trans
 import { canonicalId, type PersonInput } from '@/core/domain/people';
 import { dayLabel, kr, parseAmount, shortDate, todayYmd } from '@/core/fmt';
 import { C, F } from '@/ui/kit/theme';
-import { Btn, Disc, Empty, Field, Icon, List, Panel, Row, Sec, Seg, Sheet, SheetHero, T, tap } from '@/ui/kit/ui';
+import { Btn, Disc, Empty, Field, Icon, List, NavRow, Panel, Row, Sec, Seg, Sheet, SheetHero, T, tap } from '@/ui/kit/ui';
 import { DeleteAsk, FormErr, useSaver } from '@/ui/kit/forms';
 
 // Debts with people: a loan (you owe) or a receivable (they owe you), with bank transfers as its payments.
@@ -242,16 +243,22 @@ export function LinkToDebt({ m, t, onClose }: { m: Model; t: TransactionRow; onC
 const DISMISS = 'cashflow:debt-dismissed';
 
 /** New transfers with a person who has an open debt: the owner says Add or No (agreed 28 Nov: asked in place, never added alone). Dismissed ones stay hidden on this phone. */
-export function DebtSuggestions({ m }: { m: Model }) {
+export function DebtSuggestions({ m, compact = false }: { m: Model; compact?: boolean }): React.JSX.Element | null {
   const people = useMemo(() => peopleOf(m), [m]);
   const [hidden, setHidden] = useState<Set<string> | null>(null);
   const { busy, link } = useDebtSave();
-  useEffect(() => {
-    AsyncStorage.getItem(DISMISS).then((raw) => setHidden(new Set(raw ? (JSON.parse(raw) as string[]) : []))).catch(() => setHidden(new Set()));
-  }, []);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    AsyncStorage.getItem(DISMISS).then((raw) => {
+      const ids: unknown = raw ? JSON.parse(raw) : [];
+      if (active) setHidden(new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []));
+    }).catch(() => { if (active) setHidden(new Set()); });
+    return () => { active = false; };
+  }, []));
   if (hidden === null) return null;
   const list = debtSuggestions(m.debts, (id) => idsOf(people, canonicalId(people, id)), m.tx, m.linked).filter((s) => !hidden.has(s.tx.id));
   if (!list.length) return null;
+  if (compact) return <Panel><NavRow href="/people" name="Part of a debt?" sub={`${list.length} ${list.length === 1 ? 'transfer' : 'transfers'} to check`} icon="owed" /></Panel>;
   const dismiss = (id: string): void => {
     const next = new Set(hidden).add(id);
     setHidden(next);

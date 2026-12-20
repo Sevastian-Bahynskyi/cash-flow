@@ -2,7 +2,7 @@ import { createContext, isValidElement, useCallback, useContext, useEffect, useR
 import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, FadeOutDown, LayoutAnimationConfig, LinearTransition, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { C, F, R, tint } from './theme';
@@ -67,12 +67,34 @@ const TS = StyleSheet.create({
   big: { fontFamily: F.num, fontSize: 56, color: C.ink, letterSpacing: -1 },
 });
 
+export const TabScroll = createContext<{
+  activeScroll: React.RefObject<ScrollView | null>;
+  minimize: (small: boolean) => void;
+} | null>(null);
+
 /** A scrolling screen on the black ground; pull to refresh asks the bank for news. */
 export function Screen({ children, onRefresh, header, pad = true }: { children: ReactNode; onRefresh?: () => Promise<void>; header?: ReactNode; pad?: boolean }) {
   const [busy, setBusy] = useState(false);
+  const tabs = useContext(TabScroll);
+  const ref = useRef<ScrollView>(null);
+  const last = useRef(0);
+  useFocusEffect(useCallback(() => {
+    if (!tabs) return;
+    tabs.activeScroll.current = ref.current;
+    tabs.minimize(false);
+    return () => { tabs.activeScroll.current = null; };
+  }, [tabs]));
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <ScrollView
+      <ScrollView ref={ref}
+        scrollEventThrottle={64}
+        onScroll={tabs ? ({ nativeEvent: e }) => {
+          if (tabs.activeScroll.current !== ref.current) return;
+          const y = Math.max(0, Math.min(e.contentOffset.y, e.contentSize.height - e.layoutMeasurement.height));
+          if (y > 8 && Math.abs(y - last.current) < 14) return;
+          tabs.minimize(y > 70 && y > last.current);
+          last.current = y;
+        } : undefined}
         automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingBottom: 140 }}
         refreshControl={onRefresh ? <RefreshControl tintColor={C.ink} refreshing={busy} onRefresh={() => { knock(); setBusy(true); onRefresh().then(() => setBusy(false), () => setBusy(false)); }} /> : undefined}
@@ -82,6 +104,11 @@ export function Screen({ children, onRefresh, header, pad = true }: { children: 
       </ScrollView>
     </View>
   );
+}
+
+export function SettingsButton(): React.JSX.Element {
+  const router = useRouter();
+  return <IconBtn name="settings" label="Settings" onPress={() => router.push('/settings')} />;
 }
 
 /** A screen title with Back when it is not a tab. */
@@ -208,10 +235,10 @@ export function Seg<K extends string>({ value, options, onChange }: { value: K; 
     );
   }
   return (
-    <View style={st.seg} accessibilityRole="tablist">
+    <View style={[st.seg, options.length === 4 && { alignSelf: 'stretch' }]} accessibilityRole="tablist">
       <Animated.View style={[st.segThumb, thumb]} />
       {options.map(([k, label]) => (
-        <Pressable key={k} onPress={() => { if (k !== value) { tap(); onChange(k); } }} style={st.segBtn} accessibilityRole="tab" accessibilityState={{ selected: value === k }}
+        <Pressable key={k} onPress={() => { if (k !== value) { tap(); onChange(k); } }} style={[st.segBtn, options.length === 4 && { flex: 1, paddingHorizontal: 2 }]} accessibilityRole="tab" accessibilityState={{ selected: value === k }}
           onLayout={(e) => { const { x: bx, width } = e.nativeEvent.layout; setBoxes((b) => ({ ...b, [k]: { x: bx, w: width } })); }}>
           <Animated.Text maxFontSizeMultiplier={1.5} style={[st.segText, { color: value === k ? C.bg : C.ink2, transitionProperty: 'color', transitionDuration: '180ms', transitionTimingFunction: 'ease-out' }]}>{label}</Animated.Text>
         </Pressable>
