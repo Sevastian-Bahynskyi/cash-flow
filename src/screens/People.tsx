@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
 import { pot } from '@/core/data/pot';
@@ -25,10 +25,11 @@ function People({ m }: { m: Model }) {
   const store = useStore();
   const open = useDetail();
   const router = useRouter();
-  const [edit, setEdit] = useState<string | null>(null);
-  const [person, setPerson] = useState<TransferPersonRow | 'new' | null>(null);
-  const [debt, setDebt] = useState<Debt | null>(null);
-  const [newDebt, setNewDebt] = useState<string | null | undefined>(undefined);
+  const params = useLocalSearchParams<{ new?: string; person?: string; debt?: string }>();
+  const [edit, setEdit] = useState<string | null>(!params.new && !params.debt ? params.person ?? null : null);
+  const [person, setPerson] = useState<TransferPersonRow | 'new' | null>(params.new === 'person' ? 'new' : null);
+  const [debt, setDebt] = useState<Debt | null>(() => params.new ? null : m.debts.find((d) => d.id === params.debt) ?? null);
+  const [newDebt, setNewDebt] = useState<string | null | undefined>(params.new === 'debt' ? null : undefined);
   const people = useMemo(() => peopleOf(m), [m]);
   const balances = useMemo(() => peopleSeen(people, m.tx.map((t) => ({ ...t, counterparty_person_id: t.counterparty_person_id ?? null }))), [people, m.tx]);
   const p = pot(m, m.tx.filter(m.inCycle(m.current)));
@@ -36,10 +37,10 @@ function People({ m }: { m: Model }) {
   const list = balances.filter((b) => b.kind === 'settle_up' || b.kind === 'family').sort((a, b) => (b.lastOn ?? '').localeCompare(a.lastOn ?? ''));
   const recent = (id: string) => [...m.tx].reverse().filter((t) => t.counterparty_person_id && canonicalId(people, t.counterparty_person_id) === id).slice(0, 6);
 
-  const editing = edit ? balances.find((b) => b.person_id === edit) : undefined;
+  const editing = edit ? list.find((b) => b.person_id === edit) : undefined;
 
   return (
-    <Screen onRefresh={store.sync} header={<Header title="People" />}>
+    <Screen onRefresh={store.sync} header={<Header back wrapTitle title="People & debts" />}>
       <Press scale={0.98} onPress={() => { tap(); router.push('/shared' as never); }} accessibilityRole="button" accessibilityLabel={`With ${PARTNER}, ${kr(p.sharedBalance, true)} left in the pot`}>
         <Panel style={{ padding: 16, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

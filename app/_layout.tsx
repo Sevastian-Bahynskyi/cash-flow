@@ -59,7 +59,7 @@ function AppStack(): React.JSX.Element {
       <DetailProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'fade' }}>
           <Stack.Screen name="(tabs)" />
-          {['budgets', 'budget-detail', 'budgets-plan', 'spending-transactions', 'where', 'shared', 'bank', 'cards', 'categories', 'rules', 'map', 'trips', 'trip'].map((name) => (
+          {['budgets', 'budget-detail', 'budgets-plan', 'spending-transactions', 'where', 'shared', 'bank', 'cards', 'categories', 'rules', 'map', 'trips', 'trip', 'settings', 'people'].map((name) => (
             // the system push; Back is the swipe from the left edge only, so scrolling never goes back by mistake
             <Stack.Screen key={name} name={name} options={{ animation: 'default' }} />
           ))}

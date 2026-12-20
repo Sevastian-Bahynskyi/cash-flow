@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
@@ -109,14 +110,16 @@ function SettingsBody({ m }: { m: Model }) {
   const [out, setOut] = useState(false);
   // signing out wipes the saved data on this phone, so it takes a second tap
   const [sure, setSure] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const params = useLocalSearchParams<{ export?: string }>();
+  const [exporting, setExporting] = useState(params.export === '1');
   return (
-    <Screen header={<Header title="Settings" />}>
+    <Screen header={<Header back title="Settings" />}>
       <Me />
-      <Sec>Bank</Sec>
+      <Sec>Accounts & people</Sec>
       <List>{[
         <NavRow key="b" href="/bank" icon="bank" name="Accounts & sync" sub="Banks, balances, savings goals" />,
         <NavRow key="cards" href="/cards" icon="card" name="Cards" sub="Whose card is whose" />,
+        <NavRow key="people" href="/people" icon="shared" name="People & debts" sub="Transfers, loans and repayments" />,
       ]}</List>
       <Sec>Sorting</Sec>
       <List>{[
