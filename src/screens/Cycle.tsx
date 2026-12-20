@@ -1,4 +1,3 @@
-import type React from 'react';
 import { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -6,16 +5,13 @@ import { useStore } from '@/core/data/store';
 import type { Model } from '@/core/data/model';
 import { pot } from '@/core/data/pot';
 import { budgetState, goneShare } from '@/core/domain/budget-state';
-import { kr } from '@/core/fmt';
+import { kr, shortDate } from '@/core/fmt';
 import { PARTNER } from '@/core/partner';
 import { AuraPager } from '@/ui/aura/AuraPager';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Btn, Disc, Empty, Header, Icon, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, StatePill, T, tap } from '@/ui/kit/ui';
+import { Btn, Disc, Empty, Header, Icon, List, Meter, NavRow, Panel, Press, Row, Screen, Sec, SettingsButton, StatePill, T, tap } from '@/ui/kit/ui';
 import { Gate, SyncLine, TxRow, useDetail } from '@/ui/kit/money';
 import { auraPages, saveLine, toSave } from './auraPages';
-
-const TAB_BAR = 88;
-const PEEK = 72;
 
 function Home({ m }: { m: Model }) {
   const open = useDetail();
@@ -27,32 +23,38 @@ function Home({ m }: { m: Model }) {
   const [cycleSelection, setCycleSelection] = useState<{ pagerKey: string; selectedId: string }>();
   const selectedId = cycleSelection?.pagerKey === pagerKey ? cycleSelection.selectedId : undefined;
   const c = m.cycles.find((cycle) => cycle.id === selectedId) ?? m.current;
-  const isCurrent = c?.id === m.current?.id;
   const b = m.budgetsOf(c);
-  const prev = m.budgetsOf(m.prevOf(c));
+  const previous = m.prevOf(c);
+  const change = previous ? b.allMine - m.budgetsOf(previous).allMine : 0;
+  const comparison = previous ? change ? `, ${kr(Math.abs(change), true)} ${change > 0 ? 'more' : 'less'} than ${previous.name}` : `, the same as ${previous.name}` : '';
   const share = goneShare(m, c);
   const needs = b.list.filter((x) => x.left < 0 || budgetState(x.spent, x.amount, share) === 'ahead');
   const p = pot(m, b.rows);
-  const latest = [...(isCurrent ? m.tx : b.rows)].reverse().slice(0, 5);
-  const header = <Header overAura title={m.current ? 'Cycle' : 'Cashflow'} />;
+  const latest = (c ? b.rows : m.tx).slice(-5).reverse();
+  const history = (): void => {
+    if (!c) return router.push('/activity');
+    router.push({ pathname: '/spending-transactions', params: { cycle: c.id, from: c.startOn, ...(c.endOnExclusive ? { until: c.endOnExclusive } : {}) } });
+  };
+  const header = <Header overAura title={m.current ? 'Cycle' : 'Cashflow'} right={<SettingsButton />}
+    sub={c && c === m.current && c.real && b.salary ? `${shortDate(c.startOn)} – ${shortDate(c.endInclusive)}` : undefined} />;
 
   return (
-    <Screen onRefresh={store.sync} pad={false} header={pages.length ? <AuraPager key={pagerKey} pages={pages} height={height - TAB_BAR - PEEK} header={header}
+    <Screen onRefresh={store.sync} pad={false} header={pages.length ? <AuraPager key={pagerKey} pages={pages} height={Math.round(height * 0.56)} header={header}
       navigation={{ currentIndex, onChange: (page) => setCycleSelection({ pagerKey, selectedId: page.key }) }} /> : header}>
       <View style={{ paddingHorizontal: 16, gap: 12, paddingTop: 16 }}>
-        <SyncLine />
         {!m.hasSalary && !m.tx.length ? (
           <Panel><Empty title="No salary yet" sub="Your first cycle starts when it arrives." /></Panel>
         ) : null}
         <List>{[
+          m.tx.length ? <NavRow key="w" href={c ? `/where?cycle=${c.id}` : '/where'} icon="where" name="Spending breakdown" sub={c ? `${kr(b.allMine, true)} spent${comparison}` : 'Categories and spending map'} /> : null,
+          <NavRow key="t" href="/trips" icon="plane" name="Trips" sub={m.tripOf({ occurred_on: m.today })?.name ?? 'Travel dates and purchases'} />,
           c?.real && b.salary ? <NavRow key="s" href={`/budgets-plan?cycle=${c.id}`} icon="sack" name="Savings" sub={saveLine(toSave(m, c, b))} /> : null,
           <Row key="b" lead={<Disc icon="budgets" />} title={b.list.length ? 'Budgets' : 'Set your budgets'}
             meta={b.list.length ? `${b.list.length} categories, ${kr(Math.abs(b.left), true)} ${b.left < 0 ? 'over' : 'left'}` : 'Set a budget per category'}
             end={<Icon name="chev" size={16} color={C.ink3} strong />}
             onPress={() => router.push({ pathname: '/budgets', params: c ? { cycle: c.id } : {} })} />,
-          m.tx.length ? <NavRow key="w" href={c ? `/where?cycle=${c.id}` : '/where'} icon="where" name="Where it went" sub={`${kr(b.allMine, true)} spent${prev.allMine ? `, ${kr(Math.abs(b.allMine - prev.allMine), true)} ${b.allMine >= prev.allMine ? 'more' : 'less'} than ${m.prevOf(c)?.name}` : ''}`} /> : null,
-          <NavRow key="t" href="/trips" icon="plane" name="Trips" sub={m.tripOf({ occurred_on: m.today })?.name ?? 'Spending abroad'} />,
-        ].filter(Boolean) as React.JSX.Element[]}</List>
+        ].filter(Boolean)}</List>
+        <SyncLine />
 
         {needs.length ? (
           <>
@@ -78,7 +80,7 @@ function Home({ m }: { m: Model }) {
           </Press>
         ) : <Panel><Empty title="Nothing in the pot this cycle" /></Panel>}
 
-        <Sec right={isCurrent ? <Btn kind="link" label="All" onPress={() => router.push('/activity' as never)} /> : undefined}>Latest</Sec>
+        <Sec right={latest.length ? <Btn kind="link" label="All" onPress={history} /> : undefined}>Latest</Sec>
         {latest.length ? <List>{latest.map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="No transactions yet" sub="They arrive from your bank." /></Panel>}
       </View>
     </Screen>
