@@ -22,6 +22,7 @@ export type Store = {
   /** Asks the bank-sync function for fresh bank rows (it throttles to once per 15 min), then reloads. */
   sync: () => Promise<void>;
   syncing: boolean;
+  syncResult: 'idle' | 'failed' | 'recent';
   patch: <K extends TableName>(name: K, update: (rows: Tables[K]) => Tables[K]) => void;
 };
 
@@ -89,6 +90,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<Store['syncResult']>('idle');
+  const activeSync = useRef<string | null>(null);
   const tablesRef = useRef<Tables | null>(null);
   tablesRef.current = tables;
 
@@ -105,26 +108,43 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
       setLoadedAt(at); setStatus('ready'); setError(null);
-    } catch (e) {
+    } catch {
       if (tablesRef.current) { setStatus('ready'); setError('Couldn’t refresh. Showing what was loaded before.'); }
-      else { setStatus('error'); setError(e instanceof Error ? e.message : 'Couldn’t load your data.'); }
+      else { setStatus('error'); setError('Couldn’t load your data.'); }
     }
   }, [userId]);
 
   const sync = useCallback(async (): Promise<void> => {
-    if (!userId) return;
+    if (!userId || activeSync.current === userId) return;
+    activeSync.current = userId;
     setSyncing(true);
     try {
       // The user is here: the function forwards PSU headers so the bank counts it as user-present.
       const res = await supabase.functions.invoke<unknown>('bank-sync', { method: 'POST', body: {} });
-      if (res.error) console.warn('[sync]', res.error);
-      await reload();
-    } finally { setSyncing(false); }
+      if (activeSync.current === userId) {
+        const data = res.data;
+        if (res.error || !data || typeof data !== 'object' || !('throttled' in data) || typeof data.throttled !== 'boolean') {
+          setSyncResult('failed');
+        } else {
+          setSyncResult(data.throttled ? 'recent' : 'idle');
+        }
+      }
+    } catch {
+      if (activeSync.current === userId) setSyncResult('failed');
+    } finally {
+      if (activeSync.current === userId) await reload();
+      if (activeSync.current === userId) {
+        activeSync.current = null;
+        setSyncing(false);
+      }
+    }
   }, [userId, reload]);
 
   // Signed in: the device copy first (instant), then the server, then a bank sync.
   useEffect(() => {
     let alive = true;
+    activeSync.current = null;
+    setSyncing(false); setSyncResult('idle');
     setTables(null); setStatus('loading'); setError(null);
     if (!userId) return;
     (async () => {
@@ -152,14 +172,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setTables((prev) => (prev ? { ...prev, [name]: update(prev[name]) } : prev));
   }, []);
 
-  const value = useMemo<Store>(() => ({ userId, tables, status, error, loadedAt, reload, sync, syncing, patch }),
-    [userId, tables, status, error, loadedAt, reload, sync, syncing, patch]);
+  const value = useMemo<Store>(() => ({ userId, tables, status, error, loadedAt, reload, sync, syncing, syncResult, patch }),
+    [userId, tables, status, error, loadedAt, reload, sync, syncing, syncResult, patch]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function FixtureDataProvider({ children, tables }: { children: React.ReactNode; tables: Tables }): React.JSX.Element {
   const value = useMemo<Store>(() => ({
-    userId: null, tables, status: 'ready', error: null, loadedAt: null, syncing: false,
+    userId: null, tables, status: 'ready', error: null, loadedAt: null, syncing: false, syncResult: 'idle',
     reload: () => Promise.resolve(), sync: () => Promise.resolve(), patch: () => undefined,
   }), [tables]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -173,7 +193,6 @@ export async function write(store: Store, tables: TableName[], run: () => Promis
     if (error.code === '23503') throw new Error('It’s still in use, so it can’t be deleted.');
     if (error.code === '23505') throw new Error('That already exists.');
     if (error.code === '42501' || /JWT|auth/i.test(error.message)) throw new Error('Your session ended. Sign in again.');
-    console.warn('[write]', error);
     throw new Error('Not saved. Try again in a moment.');
   }
   await store.reload(tables);

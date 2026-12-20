@@ -9,7 +9,7 @@ import type { Model } from '@/core/data/model';
 import { abroadNow, backHome, countryName, earlyTripFor, flag, HOME, tripName, type Leg, type TripRow, type TripTx } from '@/core/domain/trips';
 import { daysBetween, kr, parseYmd, shortDate, todayYmd, ymd } from '@/core/fmt';
 import { budgetColor, C, F } from '@/ui/kit/theme';
-import { Btn, Disc, Field, Icon, List, Panel, Press, Row, Sheet, T, tap, useToast } from '@/ui/kit/ui';
+import { Btn, Disc, Field, Icon, List, NavRow, Panel, Press, Row, Sheet, T, tap, useToast } from '@/ui/kit/ui';
 import { FormErr, Toggle } from '@/ui/kit/forms';
 
 type Tx = Model['tx'][number];
@@ -202,27 +202,28 @@ export function TripNow({ m, activity = false }: { m: Model; activity?: boolean 
       </Press>
     );
   }
+  const shortcut = activity ? <Panel><NavRow href="/trips" name="Trips" icon="plane" sub="Travel dates and bookings" /></Panel> : null;
   if (!away) {
     if (!activity) return null;
     const upcoming = m.t.trips.filter((x) => x.start_on > m.today).sort((a, b) => a.start_on.localeCompare(b.start_on));
-    if (!upcoming.length) return null;
+    if (!upcoming.length) return shortcut;
     const counts = new Map<string, number>();
     for (const r of m.tx) {
       const match = earlyTripFor(r, m.t.trips, m.places, m.cats);
       if (match && match.start_on > m.today && m.mine(r) > 0) counts.set(match.id, (counts.get(match.id) ?? 0) + 1);
     }
-    const next = upcoming.find((x) => counts.has(x.id));
-    if (!next) return null;
+    const next = upcoming.find((x) => counts.has(x.id)) ?? upcoming[0];
+    if (!next) return shortcut;
     const count = counts.get(next.id);
     return (
       <Panel>
-        <Row lead={<FlagDisc iso={next.country_iso} />} title={next.name}
-          meta={<T k="meta">{dates(next.start_on, next.end_on)} · Review {count} {count === 1 ? 'purchase' : 'purchases'}</T>}
-          end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => openTrip(next.id, router)} />
+        <Row lead={<FlagDisc iso={next.country_iso} />} title={`Trips · ${next.name}`}
+          meta={<T k="meta">{dates(next.start_on, next.end_on)}{count ? ` · Review ${count} ${count === 1 ? 'purchase' : 'purchases'}` : ''}</T>}
+          end={<Icon name="chev" size={16} color={C.ink3} strong />} onPress={() => count ? openTrip(next.id, router) : router.push('/trips')} />
       </Panel>
     );
   }
-  if (!key || dismissed[key] !== false) return null;
+  if (!key || dismissed[key] !== false) return shortcut;
   const notNow = (): void => {
     setDismissed((s) => ({ ...s, [key]: true }));
     AsyncStorage.setItem(key, m.today).catch(() => undefined);

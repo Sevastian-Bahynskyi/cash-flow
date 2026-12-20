@@ -78,7 +78,8 @@ function Found({ m, found }: { m: Model; found: Stay[] }) {
 }
 
 function Trips({ m }: { m: Model }) {
-  const [form, setForm] = useState(false);
+  const params = useLocalSearchParams<{ new?: string }>();
+  const [form, setForm] = useState(params.new === '1');
   const now = m.tripOf({ occurred_on: m.today });
   const list = useMemo(() => m.t.trips.filter((x) => x.id !== now?.id).sort((a, b) =>
     a.start_on > m.today && b.start_on > m.today ? a.start_on.localeCompare(b.start_on) : b.start_on.localeCompare(a.start_on)), [m.t.trips, m.today, now]);
@@ -127,9 +128,14 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
   const days = daysOf(m, trip);
   const ahead = daysBetween(m.today, trip.start_on);
   const ongoing = !trip.end_on && ahead <= 0;
-  const avg = Math.round(total / days);
-  const line = ahead > 0 ? (ahead === 1 ? 'Tomorrow' : `In ${ahead} days`) : !total ? 'Nothing spent yet'
-    : `${ongoing ? `Day ${days}` : plural(days, 'day', 'days')}, ${kr(avg, true)} a day`;
+  const elapsed = Math.min(days, Math.max(0, 1 - ahead));
+  const early = rows.filter((r) => r.occurred_on < trip.start_on);
+  const purchases = rows.filter((r) => r.occurred_on >= trip.start_on);
+  const during = purchases.filter((r) => r.occurred_on <= (trip.end_on ?? m.today));
+  const avg = Math.round(totalOf(m, during) / Math.max(1, elapsed));
+  const timing = ahead > 0 ? (ahead === 1 ? 'Tomorrow' : `In ${ahead} days`) : !total ? 'Nothing spent yet'
+    : `${ongoing || elapsed < days ? `Day ${elapsed}` : plural(days, 'day', 'days')}${avg ? ` · ${kr(avg, true)} a day` : ''}`;
+  const line = rows.some(m.sharedSome) ? `Your share · ${timing}` : timing;
   const { route } = placesOf(m, trip, rows);
   const suggestions = new Set(bookedFor(trip, m.tx, m.places, costFor(m), m.cats, m.t.trips));
   const booked = m.tx.filter((r) => suggestions.has(r.id)).reverse();
@@ -155,20 +161,26 @@ function TripDetail({ m, id }: { m: Model; id: string }) {
     <Screen header={<Header back wrapTitle title={trip.name} sub={`${route} · ${dates(trip.start_on, trip.end_on)}`} />}>
       {ahead > 0 && !rows.length ? <SheetHero amount={line} /> : <SheetHero amount={kr(total, true)} line={line} />}
       <Bar parts={parts} height={8} />
-      <Daily m={m} rows={rows} from={trip.start_on} days={Math.min(days, Math.max(1, daysBetween(trip.start_on, m.today) + 1))} />
+      <Daily m={m} rows={during} from={trip.start_on} days={elapsed} />
       {parts.length ? (
         <List>{parts.map((p) => (
           <Row key={p.id} lead={<Disc icon={p.icon} color={p.color} />} title={p.name}
             meta={`${Math.round((100 * p.minor) / Math.max(1, total))}%`} end={<T k="num">{kr(p.minor, true)}</T>} />
         ))}</List>
       ) : null}
-      {rows.length || !booked.length ? <Sec>Purchases</Sec> : null}
-      {rows.length ? <DayList rows={[...rows].reverse()} m={m} onOpen={open} />
-        : booked.length ? null
+      {purchases.length || (!early.length && !booked.length) ? <Sec>Purchases</Sec> : null}
+      {purchases.length ? <DayList rows={[...purchases].reverse()} m={m} onOpen={open} />
+        : booked.length || early.length ? null
         : <Panel><Empty title="No purchases yet" sub={isDomestic(trip) ? 'Shops more than 30 km from Aarhus, from the start date, show up here.' : 'Purchases outside Denmark from the start date show up here.'} /></Panel>}
+      {early.length ? (
+        <>
+          <Sec right={<T k="num">{kr(totalOf(m, early))}</T>}>Before the trip</Sec>
+          <DayList rows={[...early].reverse()} m={m} onOpen={open} />
+        </>
+      ) : null}
       {booked.length ? (
         <>
-          <Sec>{matches.length ? 'Before the trip' : 'Possible bookings'}</Sec>
+          <Sec>{matches.length ? 'Review early purchases' : 'Possible bookings'}</Sec>
           <T k="note">Add purchases to the total without changing your dates.</T>
           {matches.length ? review(matches) : null}
           {matches.length && other.length ? <Sec>Other possible bookings</Sec> : null}

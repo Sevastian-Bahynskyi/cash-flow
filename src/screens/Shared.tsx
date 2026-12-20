@@ -31,12 +31,17 @@ function Shared({ m }: { m: Model }) {
   const router = useRouter();
   const store = useStore();
   const { height } = useWindowDimensions();
-  const params = useLocalSearchParams<{ cycle?: string }>();
-  const [per, setPer] = useState<Per>('cycle');
+  const params = useLocalSearchParams<{ cycle?: string; fromBudgets?: string; period?: string }>();
+  const [per, setPer] = useState<Per>(params.period === 'all' || !m.current ? 'all' : 'cycle');
   // every cycle up to this one, swiped through like on the Cycle tab
   const cycles = useMemo(() => (m.current ? m.cycles.slice(0, m.cycles.indexOf(m.current) + 1) : []), [m]);
   const [picked, setPicked] = useState(params.cycle);
   const c: Cycle | null = cycles.find((x) => x.id === picked) ?? m.current;
+  const openBudgets = (): void => {
+    const cycle = per === 'cycle' ? c : m.current;
+    if (cycle && params.fromBudgets === cycle.id && router.canGoBack()) router.back();
+    else router.push({ pathname: '/budgets', params: { scope: 'shared', cycle: cycle?.id, ...(per === 'cycle' && c ? { fromShared: c.id } : {}) } });
+  };
   const isCurrent = c?.id === m.current?.id;
   const year = m.today.slice(0, 4);
   const rows = per === 'cycle' ? m.tx.filter(m.inCycle(c)) : per === 'year' ? m.tx.filter((r) => r.occurred_on.startsWith(year)) : m.tx;
@@ -48,7 +53,7 @@ function Shared({ m }: { m: Model }) {
   const span = per === 'cycle' && c ? { from: c.startOn, ...(c.endOnExclusive ? { until: c.endOnExclusive } : {}) } : per === 'year' ? { from: `${year}-01-01`, until: `${Number(year) + 1}-01-01` } : {};
   const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const max = cats[0]?.[1] ?? 1;
-  const recent = [...rows].reverse().filter((r) => m.sharedSome(r));
+  const recent = [...p.spentRows].reverse();
   const unowned = m.t.payment_cards.filter((x) => !x.owner).length;
   const tops = [...p.topups].reverse();
   const label = per === 'cycle' ? `${c?.name ?? 'This'} cycle` : per === 'year' ? year : 'All time';
@@ -77,7 +82,7 @@ function Shared({ m }: { m: Model }) {
                   meta="Check who made its top-ups" end={<Icon name="chev" size={15} color={C.ink3} />} />,
               ]}</List>
             ) : null}
-            <Sec right={<Btn kind="link" label="Budgets" onPress={() => router.push({ pathname: '/budgets', params: { scope: 'shared', ...(per === 'cycle' && c ? { cycle: c.id } : {}) } })} />}>Shared spending</Sec>
+            <Sec right={<Btn kind="link" label={per === 'cycle' ? 'Budgets' : 'This cycle’s budgets'} onPress={openBudgets} />}>Shared spending</Sec>
             <Panel style={{ padding: 16, gap: 14 }}>{cats.length ? cats.map(([id, s]) => {
               const c = m.byId.get(id);
               return c ? (
@@ -96,7 +101,7 @@ function Shared({ m }: { m: Model }) {
                 title={t.shared_participant === 'gf' ? `${PARTNER} put in` : 'You put in'} meta={shortDate(t.occurred_on)} end={<T k="num">{kr(t.amount_minor, true)}</T>} />
             ))}</List> : <Panel><Empty title={`No top-ups ${per === 'cycle' ? (isCurrent ? 'this cycle' : `in the ${c?.name} cycle`) : 'yet'}`} /></Panel>}
             <Sec right={<Btn kind="link" label="All" onPress={() => router.push({ pathname: '/spending-transactions', params: { shared: '1', ...span } })} />}>Latest shared</Sec>
-            {recent.length ? <List>{recent.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} onOpen={open} />)}</List> : <Panel><Empty title="Nothing yet" /></Panel>}
+            {recent.length ? <List>{recent.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} scope="shared" onOpen={open} />)}</List> : <Panel><Empty title="Nothing yet" /></Panel>}
           </>
         )}
       </View>
