@@ -30,7 +30,7 @@ const TOAST_IN = FadeInDown.duration(280).easing(Easing.bezier(0.23, 1, 0.32, 1)
 const TOAST_OUT = FadeOutDown.duration(180);
 
 // iOS 26 liquid glass; older systems get a quiet translucent fill
-const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 export function Glass({ style, interactive, children }: { style?: StyleProp<ViewStyle>; interactive?: boolean; children?: ReactNode }) {
   if (!GLASS) return <View style={[{ backgroundColor: 'rgba(255,255,255,0.1)' }, style]}>{children}</View>;
   return <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive={interactive} style={style}>{children}</GlassView>;
